@@ -1,0 +1,2841 @@
+<!doctype html>
+<html>
+<head>
+  <base target="_top">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bill Entry</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <style>
+    :root {
+      --nav-1: #0b2a6f;
+      --nav-2: #1d6ee8;
+      --brand: #2438e0;
+      --purple: #5b3df0;
+      --purple-2: #7b3ff2;
+      --ink: #0f1f4d;
+      --muted: #8a94a8;
+      --line: #d9dfeb;
+      --focus: #4a5df0;
+      --tile: #eef1fb;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; min-height: 100%; }
+    body {
+      color: var(--ink);
+      font-family: "Segoe UI", Inter, Roboto, Arial, Helvetica, sans-serif;
+      font-size: 14px;
+      background:
+        radial-gradient(circle at 0% 60%, rgba(190, 215, 250, 0.55) 0, rgba(190, 215, 250, 0) 38%),
+        radial-gradient(circle at 100% 90%, rgba(196, 190, 250, 0.6) 0, rgba(196, 190, 250, 0) 36%),
+        linear-gradient(180deg, #eef4fd 0%, #f7f9ff 100%);
+      background-attachment: fixed;
+    }
+    svg.i { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+    button { font: inherit; }
+
+    /* ---------- top bar ---------- */
+    .topbar {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 14px 32px;
+      color: #fff;
+      background: linear-gradient(90deg, var(--nav-1) 0%, #1550c4 55%, var(--nav-2) 100%);
+    }
+    .topbar .brand { display: flex; align-items: center; gap: 16px; }
+    .topbar .brand svg.i { width: 30px; height: 30px; stroke-width: 1.6; }
+    .topbar h1 { margin: 0; font-size: 22px; font-weight: 700; }
+    .topbar .tag {
+      padding-left: 18px; margin-left: 2px;
+      border-left: 1px solid rgba(255, 255, 255, 0.3);
+      font-size: 14px; color: rgba(255, 255, 255, 0.92);
+    }
+    .topbar .right { display: flex; align-items: center; gap: 22px; }
+    .topbar .today {
+      display: flex; align-items: center; gap: 12px;
+      padding-left: 22px;
+      border-left: 1px solid rgba(255, 255, 255, 0.3);
+      font-weight: 600; font-size: 14px;
+    }
+    .topbar .today svg.i { width: 22px; height: 22px; }
+    .details-btn {
+      display: inline-flex; align-items: center; gap: 10px;
+      height: 40px; padding: 0 20px;
+      border-radius: 9px;
+      border: 1px solid rgba(255, 255, 255, 0.7);
+      background: rgba(255, 255, 255, 0.1);
+      color: #fff; font-weight: 700; cursor: pointer;
+      transition: background .15s;
+    }
+    .details-btn:hover { background: rgba(255, 255, 255, 0.24); }
+    .details-btn svg.i { width: 18px; height: 18px; }
+
+    /* ---------- layout ---------- */
+    main {
+      display: grid;
+      grid-template-columns: var(--leftW, minmax(0, 1.25fr)) 14px minmax(0, 1fr);
+      gap: 0;
+      width: 100%;
+      max-width: none;
+      margin: 0;
+      padding: 18px clamp(10px, 1.2vw, 24px) 28px;
+      align-items: stretch;
+    }
+    .splitter {
+      position: relative; cursor: col-resize; touch-action: none; user-select: none;
+    }
+    .splitter::before {
+      content: ""; position: absolute; top: 50%; left: 50%;
+      width: 5px; height: 64px; margin: -32px 0 0 -2.5px;
+      border-radius: 3px; background: #b7c4e6; transition: background .15s, height .15s;
+    }
+    .splitter:hover::before, .splitter.dragging::before { background: var(--purple); height: 96px; margin-top: -48px; }
+    body.resizing { cursor: col-resize; user-select: none; }
+    .panel {
+      background: #fff;
+      border-radius: 18px;
+      box-shadow: 0 18px 50px rgba(32, 56, 130, 0.14), 0 2px 8px rgba(32, 56, 130, 0.06);
+    }
+
+    /* ---------- left: Bill Details ---------- */
+    .bd-panel { overflow: hidden; display: flex; flex-direction: column; }
+    .form-panel { display: flex; flex-direction: column; }
+    .form-panel form { flex: 1; display: flex; flex-direction: column; }
+    .form-panel .form-body { flex: 1; }
+    .bd-head {
+      display: flex; align-items: center; gap: 16px;
+      padding: 14px 20px;
+      color: #fff;
+      background: linear-gradient(95deg, #0a3aa8 0%, #1550d0 60%, #2a63e6 100%);
+    }
+    .bd-title { display: flex; align-items: center; gap: 14px; min-width: 150px; }
+    .bd-title svg.i { width: 38px; height: 38px; stroke-width: 1.4; }
+    .bd-title h2 { margin: 0; font-size: 20px; font-weight: 700; line-height: 1.15; }
+    .bd-title p { margin: 2px 0 0; font-size: 13.5px; color: rgba(255, 255, 255, 0.92); }
+    .bd-search-wrap { position: relative; flex: 1; min-width: 0; }
+    .bd-search-wrap svg.i { position: absolute; left: 12px; top: 11px; width: 19px; height: 19px; color: #1f2d5c; pointer-events: none; }
+    .bd-search {
+      width: 100%; height: 42px;
+      border: 0; border-radius: 8px;
+      padding: 0 14px 0 42px;
+      background: #fff; color: var(--ink); font: inherit;
+    }
+    .bd-search:focus { outline: 3px solid rgba(255, 255, 255, 0.45); }
+    .bd-actions { display: flex; gap: 8px; position: relative; }
+    .bd-icon-btn {
+      position: relative;
+      width: 44px; height: 42px;
+      display: inline-flex; align-items: center; justify-content: center;
+      border: 1px solid rgba(255, 255, 255, 0.65); border-radius: 9px;
+      background: rgba(255, 255, 255, 0.08); color: #fff; cursor: pointer;
+    }
+    .bd-icon-btn:hover { background: rgba(255, 255, 255, 0.22); }
+    .bd-icon-btn:disabled { opacity: .6; cursor: not-allowed; }
+    .bd-icon-btn svg.i { width: 19px; height: 19px; }
+    .bd-icon-btn.spin svg.i { animation: bdspin .9s linear infinite; }
+    .bd-icon-btn .dot {
+      display: none; position: absolute; top: -5px; right: -5px;
+      min-width: 18px; height: 18px; padding: 0 4px;
+      border-radius: 9px; background: #ff6b3d; color: #fff;
+      font-size: 11px; font-weight: 700; line-height: 18px; text-align: center;
+    }
+    .bd-icon-btn .dot.show { display: block; }
+    @keyframes bdspin { to { transform: rotate(360deg); } }
+
+    .filter-pop {
+      display: none; position: absolute; z-index: 40;
+      top: 50px; right: 0; width: 300px;
+      padding: 16px; border-radius: 12px;
+      background: #fff; color: var(--ink);
+      box-shadow: 0 16px 40px rgba(15, 23, 42, 0.28);
+    }
+    .filter-pop.show { display: block; }
+    .filter-pop h4 { margin: 0 0 12px; font-size: 15px; }
+    .filter-pop label { display: block; margin: 10px 0 5px; font-size: 12.5px; font-weight: 700; }
+    .filter-pop select, .filter-pop input[type=date] {
+      width: 100%; height: 38px; padding: 0 10px;
+      border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--ink); font: inherit;
+    }
+    .filter-pop .two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+    .filter-pop .two > div { min-width: 0; }
+    .filter-pop input[type=date] { min-width: 0; max-width: 100%; padding: 0 6px; font-size: 13px; }
+    .filter-pop .actions { display: flex; justify-content: flex-end; margin-top: 14px; }
+
+    .bd-body { padding: 14px 16px 0; flex: 1; }
+    .bd-scroll { overflow-x: auto; overflow-y: auto; cursor: grab; height: 100%; max-height: 100%; }
+    .bd-table thead th { overflow: hidden; text-overflow: ellipsis; position: sticky; top: 0; z-index: 2; }
+    table.bd-table { border-collapse: separate; border-spacing: 0; width: 100%; min-width: 0; table-layout: fixed; font-size: clamp(12.5px, 0.8vw, 14.5px); }
+    .bd-table thead th {
+      padding: 13px 8px; text-align: left; white-space: nowrap;
+      background: #eef3fc; color: var(--ink); font-weight: 700; font-size: 13px;
+      cursor: pointer; user-select: none;
+    }
+    .bd-table thead th:first-child { border-radius: 10px 0 0 10px; }
+    .bd-table thead th:last-child { border-radius: 0 10px 10px 0; }
+    .bd-table thead th:hover { background: #e3ebfa; }
+    .bd-table thead th .hd { display: inline-flex; align-items: center; gap: 7px; }
+    .bd-table thead th svg.i { width: 16px; height: 16px; color: var(--brand); }
+    .bd-table thead th .arrow { color: var(--brand); font-size: 12px; }
+    .bd-table th.num, .bd-table td.num { text-align: right; }
+    .bd-table th.ctr, .bd-table td.ctr { text-align: center; }
+    .bd-table td {
+      height: 48px; padding: 0 8px; border-bottom: 1px solid #e9edf5;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .bd-table tbody tr { cursor: pointer; }
+    .bd-table tbody tr:hover { background: #f5f8ff; }
+    .bd-table td.sl { color: #26366b; }
+    .bd-scroll.grabbing { cursor: grabbing; user-select: none; }
+    .bd-table td.ts { color: #26366b; font-size: 0.93em; }
+    .bill-link { color: #1d3fd8; font-weight: 700; text-decoration: underline; }
+    .badge {
+      display: inline-block; min-width: 70px; max-width: 100%; padding: 5px 8px; vertical-align: middle;
+      border-radius: 7px; text-align: center; font-weight: 700; font-size: 12px; letter-spacing: -0.2px;
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+    .b-blue { background: #d9ecfb; color: #0a49c9; }
+    .b-purple { background: #ece4fb; color: #7a2fd0; }
+    .b-green { background: #dcf5e6; color: #0b7a45; }
+    .b-amber { background: #fdf0d4; color: #a65d00; }
+    .b-pink { background: #fde3ee; color: #c01f64; }
+    .b-grey { background: #e8ecf3; color: #3d4b6b; }
+    .bd-msg { padding: 60px 20px; text-align: center; color: #5f6b85; font-weight: 600; }
+    .bd-msg.error { color: #8a1f14; }
+
+    .bd-foot {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+      margin-top: 10px; padding: 16px 20px;
+      background: #f6f8fe; border-top: 1px solid #edf0f6;
+    }
+    .bd-showing { display: flex; align-items: center; gap: 12px; font-weight: 700; }
+    .bd-showing svg.i { color: var(--brand); width: 22px; height: 22px; }
+    .pager { display: flex; gap: 8px; flex-wrap: wrap; }
+    .pg {
+      min-width: 40px; height: 40px; padding: 0 10px;
+      border: 1px solid #e0e6f2; border-radius: 9px;
+      background: #fff; color: var(--ink); font-weight: 700; cursor: pointer;
+      box-shadow: 0 2px 6px rgba(32, 56, 130, 0.08);
+    }
+    .pg:hover:not(:disabled) { background: #f0f4ff; }
+    .pg.active { background: linear-gradient(180deg, #5b3df0, #4a2fe0); border-color: transparent; color: #fff; }
+    .pg:disabled { cursor: default; opacity: .6; }
+    .pg svg.i { width: 16px; height: 16px; vertical-align: middle; }
+
+    /* ---------- right: New Bill Entry ---------- */
+    .form-panel { position: relative; }
+    .form-head {
+      display: flex; align-items: center; gap: 16px;
+      padding: 18px 28px;
+      border-radius: 18px 18px 0 0;
+      background:
+        radial-gradient(ellipse at 92% 0%, rgba(255, 255, 255, 0.8) 0, rgba(255, 255, 255, 0) 40%),
+        linear-gradient(100deg, #eef0fb 0%, #e3e6fb 50%, #cdc6f5 100%);
+    }
+    .form-head svg.i { width: 40px; height: 40px; color: var(--purple); stroke-width: 1.5; }
+    .form-head h2 { margin: 0; font-size: 21px; font-weight: 700; }
+    .form-head p { margin: 3px 0 0; font-size: 13.5px; color: #26366b; }
+    .form-body { padding: 20px 28px 8px; }
+    .status {
+      display: none; margin-bottom: 14px; padding: 11px 14px;
+      border-radius: 10px; border: 1px solid var(--line); font-weight: 600;
+    }
+    .status.show { display: block; }
+    .status.ok { border-color: #8fd8b8; background: #eefbf4; color: #0b5d3b; }
+    .status.error { border-color: #f3a9a1; background: #fff1f0; color: #8a1f14; }
+
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 18px; }
+    .field { display: grid; grid-template-columns: 44px minmax(0, 1fr); column-gap: 12px; align-items: start; }
+    .field.full { grid-column: 1 / -1; }
+    .ico {
+      width: 44px; height: 44px; margin-top: 0;
+      display: flex; align-items: center; justify-content: center;
+      border-radius: 11px; background: var(--tile); color: var(--purple);
+    }
+    .ico svg.i { width: 20px; height: 20px; }
+    .fbody label { display: block; margin: 0 0 6px; font-weight: 700; font-size: 14px; line-height: 20px; }
+    .fbody label .req { color: #e0245e; margin-left: 2px; }
+    .field.full .ico { margin-top: 0; }
+
+    input, textarea {
+      width: 100%; height: 40px;
+      border: 1px solid var(--line); border-radius: 8px;
+      background: #fff; color: var(--ink); font: inherit; padding: 0 12px;
+      transition: border-color .15s, box-shadow .15s;
+    }
+    textarea { height: 76px; padding: 10px 12px 24px; resize: vertical; }
+    input::placeholder, textarea::placeholder { color: var(--muted); }
+    input:focus, textarea:focus { outline: none; border-color: var(--focus); box-shadow: 0 0 0 3px rgba(74, 93, 240, 0.16); }
+    .textarea-wrap { position: relative; }
+    .counter { position: absolute; right: 12px; bottom: 7px; font-size: 11.5px; color: #5f6b85; pointer-events: none; }
+    .date-wrap { position: relative; }
+    .date-wrap input { padding-right: 42px; }
+    .date-wrap input::-webkit-calendar-picker-indicator { opacity: 0; position: absolute; right: 0; top: 0; width: 42px; height: 100%; cursor: pointer; }
+    .date-wrap svg.i { position: absolute; right: 12px; top: 10px; width: 19px; height: 19px; color: #1f2d5c; pointer-events: none; }
+
+    /* combo */
+    .combo { position: relative; }
+    .combo-control { position: relative; }
+    .combo-control input { padding-right: 40px; text-overflow: ellipsis; }
+    .combo-button {
+      position: absolute; top: 0; right: 0; width: 40px; height: 100%;
+      border: 0; background: transparent; padding: 0; color: #1f2d5c; cursor: pointer;
+      display: flex; align-items: center; justify-content: center;
+    }
+    .combo-button svg.i { width: 16px; height: 16px; transition: transform .15s; }
+    .combo.open .combo-button svg.i { transform: rotate(180deg); }
+    .combo-menu {
+      position: absolute; z-index: 30; top: calc(100% + 4px); left: 0; right: 0;
+      display: none; max-height: 280px; overflow-y: auto;
+      border: 1px solid #cbd5e1; border-radius: 8px; background: #fff;
+      box-shadow: 0 12px 28px rgba(15, 23, 42, 0.18);
+    }
+    .combo.open .combo-menu { display: block; }
+    .combo-option, .combo-empty { padding: 10px 12px; min-height: 40px; }
+    .combo-option { cursor: pointer; }
+    .combo-option:hover { background: #eef3fd; }
+    .combo-option.new-option { font-weight: 700; color: var(--focus); }
+    .combo-empty { color: var(--muted); }
+    input[readonly] { background: #f3f5fa; color: #26366b; cursor: default; }
+    input[readonly]:focus { border-color: var(--line); box-shadow: none; }
+    .auto-group { grid-column: 1 / -1; }
+    .auto-toggle {
+      width: 100%; display: flex; align-items: center; justify-content: space-between;
+      height: 40px; padding: 0 14px; border: 1px dashed #b9c3e0; border-radius: 10px;
+      background: #f7f8ff; color: var(--ink); font-weight: 700; cursor: pointer;
+    }
+    .auto-toggle em { font-style: normal; font-weight: 500; color: #5f6b85; font-size: 12.5px; margin-left: 4px; }
+    .auto-toggle:hover { background: #eef1fd; }
+    .auto-toggle svg.i { width: 18px; height: 18px; transition: transform .15s; }
+    .auto-group.collapsed .auto-toggle svg.i { transform: rotate(-90deg); }
+    .auto-body { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 18px; margin-top: 14px; }
+    .auto-group.collapsed .auto-body { display: none; }
+    @media (max-width: 700px) { .auto-body { grid-template-columns: 1fr; } }
+
+    .form-foot {
+      display: flex; justify-content: flex-end; gap: 14px;
+      margin-top: 22px; padding: 18px 28px 22px;
+      border-top: 1px solid #edf0f6; border-radius: 0 0 18px 18px;
+      background: linear-gradient(180deg, #faf9ff, #f3f0ff);
+    }
+    button.btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 10px;
+      height: 46px; padding: 0 30px; border-radius: 10px;
+      font-weight: 700; cursor: pointer;
+      transition: background .15s, box-shadow .15s, transform .05s;
+    }
+    button.btn svg.i { width: 19px; height: 19px; }
+    button.btn.secondary { background: #fff; color: var(--ink); border: 1px solid #c3cde3; box-shadow: 0 3px 8px rgba(32, 56, 130, 0.08); }
+    button.btn.secondary:hover { background: #f3f6fc; }
+    button.btn.primary {
+      border: 0; color: #fff;
+      background: linear-gradient(90deg, var(--purple) 0%, var(--purple-2) 100%);
+      box-shadow: 0 8px 18px rgba(91, 61, 240, 0.35);
+    }
+    button.btn.primary:hover { filter: brightness(1.06); }
+    button.btn:active { transform: translateY(1px); }
+    button.btn:focus-visible { outline: 3px solid rgba(74, 93, 240, 0.35); outline-offset: 2px; }
+    button.btn:disabled { cursor: not-allowed; opacity: 0.6; }
+
+    /* ---------- detail modal ---------- */
+    .modal {
+      position: fixed; inset: 0; z-index: 100; display: none;
+      background: rgba(15, 31, 77, 0.45); padding: 20px; overflow: auto;
+    }
+    .modal.show { display: block; }
+    .modal-card {
+      max-width: 720px; margin: 40px auto; border-radius: 16px; background: #fff;
+      box-shadow: 0 24px 60px rgba(15, 31, 77, 0.35); overflow: hidden;
+    }
+    .modal-head {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 14px 22px; color: #fff;
+      background: linear-gradient(95deg, #0a3aa8 0%, #2a63e6 100%);
+    }
+    .modal-head h3 { margin: 0; font-size: 17px; }
+    .modal-head .bd-icon-btn { height: 36px; width: 38px; }
+    .modal-actions { display: flex; align-items: center; gap: 8px; }
+    .modal-btn { height: 36px; padding: 0 14px; border-radius: 9px; border: 1px solid rgba(255,255,255,0.65); background: rgba(255,255,255,0.14); color: #fff; font: inherit; font-weight: 700; cursor: pointer; }
+    .modal-btn:hover { background: rgba(255,255,255,0.26); }
+    .modal-btn.primary { background: #fff; color: #17409e; }
+    .modal-btn[hidden] { display: none; }
+    .modal-btn:disabled { opacity: 0.6; cursor: default; }
+    .modal-grid input, .modal-grid select { width: 100%; box-sizing: border-box; height: 34px; padding: 0 10px; border: 1px solid #b9c4e4; border-radius: 8px; font: inherit; background: #fff; }
+    .modal-grid input:focus, .modal-grid select:focus { outline: 2px solid #3a63d8; border-color: #3a63d8; }
+    .detail-msg { padding: 0 22px 14px; font-weight: 600; min-height: 0; }
+    .detail-msg:empty { padding: 0; }
+    .detail-msg.ok { color: #12703a; }
+    .detail-msg.error { color: #b3261e; }
+    .modal-grid { display: grid; grid-template-columns: 200px 1fr; padding: 8px 22px 18px; }
+    .modal-grid div { padding: 10px 0; border-bottom: 1px solid #edf0f6; word-break: break-word; }
+    .modal-grid .k { font-weight: 700; color: #26366b; padding-right: 12px; }
+
+    /* ---------- fill the full viewport on desktop ---------- */
+    @media (min-width: 1101px) {
+      html, body { height: 100%; }
+      body { display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
+      main { flex: 1; min-height: 0; grid-template-rows: minmax(0, 1fr); padding-bottom: 18px; }
+      .panel { min-height: 0; }
+      .bd-body { min-height: 0; overflow: hidden; }
+      .bd-scroll { max-height: none; }
+      /* the panel itself never scrolls: header, review bar and footer stay put, only the fields scroll */
+      .form-panel { overflow: hidden; }
+      .form-panel form { min-height: 0; }
+      .form-body { min-height: 0; overflow-y: auto; }
+      .form-foot { flex: none; margin-top: 0; }
+      .form-head, .queue-bar { flex: none; }
+      .form-body .grid { align-content: space-evenly; min-height: 100%; }
+
+      /* compact form so everything fits on one screen without scrolling */
+      .form-head { padding: 12px 24px; }
+      .form-head svg.i { width: 32px; height: 32px; }
+      .form-head h2 { font-size: 19px; }
+      .form-head p { margin-top: 1px; }
+      .form-body { padding: 12px 24px 6px; }
+      .form-body .grid { gap: 8px 16px; }
+      .form-panel .ico { width: 38px; height: 38px; }
+      .form-panel .field { grid-template-columns: 38px minmax(0, 1fr); column-gap: 10px; }
+      .form-panel .fbody label { margin-bottom: 3px; line-height: 18px; font-size: 13.5px; }
+      .form-panel input, .form-panel textarea { height: 36px; }
+      .form-panel textarea { height: 58px; padding: 7px 12px 20px; }
+      .form-panel .date-wrap svg.i { top: 8px; }
+      .form-panel .auto-toggle { height: 34px; }
+      .form-panel .auto-body { gap: 8px 16px; margin-top: 8px; }
+      .form-panel .status { margin-bottom: 8px; padding: 7px 12px; }
+      .form-foot { padding: 10px 24px 12px; }
+      button.btn { height: 40px; padding: 0 24px; }
+
+      /* Upload PDF tab: the review bar replaces the "New Bill Entry" header */
+      body.mode-upload .form-head { display: none; }
+      .queue-bar { max-height: 40vh; padding: 8px 24px; }
+      .qb-btn { height: 30px; padding: 0 12px; font-size: 13px; }
+      .qb-msg { margin-top: 4px; }
+      .qb-hints { margin-top: 4px; font-size: 12.5px; }
+      .qb-hints li { margin: 1px 0; }
+    }
+
+    /* shorter screens: tighten a little more */
+    @media (min-width: 1101px) and (max-height: 820px) {
+      .topbar { padding: 8px 24px; }
+      .tabs { padding-top: 8px; }
+      .tab { height: 36px; }
+      main { padding-top: 10px; padding-bottom: 12px; }
+      .form-body .grid { gap: 6px 14px; }
+      .form-panel input, .form-panel textarea { height: 32px; }
+      .form-panel textarea { height: 48px; padding: 5px 12px 18px; }
+      .form-panel .date-wrap svg.i { top: 6px; }
+      .form-panel .ico { width: 34px; height: 34px; }
+      .form-panel .field { grid-template-columns: 34px minmax(0, 1fr); }
+      .form-panel .fbody label { line-height: 16px; font-size: 13px; }
+      .form-panel .auto-toggle { height: 30px; }
+      button.btn { height: 36px; }
+    }
+
+    /* ---------- tabs: Manual Entry / Upload PDF ---------- */
+    .tabs { display: flex; gap: 8px; flex: none; padding: 12px clamp(10px, 1.2vw, 24px) 0; }
+    .tab {
+      display: inline-flex; align-items: center; gap: 9px;
+      height: 42px; padding: 0 22px;
+      border: 1px solid #c9d3ea; border-radius: 11px;
+      background: #fff; color: var(--ink); font-weight: 700; cursor: pointer;
+      box-shadow: 0 2px 6px rgba(32, 56, 130, 0.08);
+    }
+    .tab:hover { background: #f0f4ff; }
+    .tab.active {
+      border-color: transparent; color: #fff;
+      background: linear-gradient(90deg, var(--purple) 0%, var(--purple-2) 100%);
+      box-shadow: 0 6px 14px rgba(91, 61, 240, 0.3);
+    }
+    .tab svg.i { width: 18px; height: 18px; }
+    /* ---------- AI Cost tab ---------- */
+    .cost-panel { display: none; flex-direction: column; overflow: hidden; grid-column: 1 / -1; }
+    main.cost-mode > .cost-panel { display: flex; }
+    main.cost-mode > #bdPanel, main.cost-mode > .splitter, main.cost-mode > .form-panel { display: none; }
+    .cost-cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; padding: 14px 16px 0; }
+    .cost-card { padding: 12px 16px; border: 1px solid #e3e9f7; border-radius: 12px; background: #f6f8fe; }
+    .cost-card .k { font-size: 12.5px; font-weight: 700; color: #5f6b85; }
+    .cost-card .v { margin-top: 2px; font-size: 24px; font-weight: 700; color: var(--ink); }
+    .cost-card .s { margin-top: 1px; font-size: 12.5px; color: #5f6b85; }
+    .cost-scroll { flex: 1; min-height: 0; overflow: auto; padding: 14px 16px 0; }
+    @media (max-width: 900px) { .cost-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+    .pv-drop {
+      margin: 30px 10px; padding: 70px 24px; text-align: center;
+      border: 2px dashed #b9c3e0; border-radius: 16px; background: #f7f8ff;
+    }
+    .pv-drop svg.i { width: 46px; height: 46px; color: var(--purple); }
+    .pv-drop h3 { margin: 12px 0 6px; font-size: 19px; }
+    .pv-drop p { margin: 0 0 22px; color: #5f6b85; }
+
+    /* ---------- Upload PDF: review bar + bill preview ---------- */
+    .queue-bar { display: none; max-height: 34vh; overflow-y: auto; padding: 14px 28px; border-bottom: 1px solid #e3e6fb; background: #f6f4ff; }
+    .queue-bar.show { display: block; }
+    .qb-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+    .qb-title { font-weight: 700; }
+    .qb-title span { margin-left: 10px; font-weight: 500; color: #5f6b85; word-break: break-all; }
+    .qb-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+    .qb-btn {
+      height: 34px; padding: 0 14px; border: 1px solid #c3cde3; border-radius: 8px;
+      background: #fff; color: var(--ink); font-weight: 700; cursor: pointer;
+    }
+    .qb-btn:hover { background: #f0f4ff; }
+    .qb-btn.danger { color: #8a1f14; }
+    .qb-msg { margin-top: 8px; font-weight: 600; font-size: 13.5px; color: #26366b; }
+    .qb-msg.ok { color: #0b5d3b; }
+    .qb-msg.error { color: #8a1f14; }
+    .qb-hints { margin: 8px 0 0; padding-left: 18px; font-size: 13px; color: #8a4b00; }
+    .qb-hints li { margin: 3px 0; }
+    .qb-hints:empty { display: none; }
+    input.need, textarea.need { border-color: #e0245e; box-shadow: 0 0 0 3px rgba(224, 36, 94, 0.15); }
+
+    .pv-body { display: none; flex: 1; min-height: 0; overflow: auto; padding: 14px 16px; }
+    .bd-panel.preview-mode .bd-body, .bd-panel.preview-mode .bd-foot { display: none; }
+    .bd-panel.preview-mode .pv-body { display: block; }
+    .pv-body img {
+      display: block; width: 100%; margin: 0 0 12px;
+      border: 1px solid #e0e6f2; border-radius: 8px; cursor: zoom-in;
+    }
+    .pv-body img.zoomed { width: 190%; cursor: zoom-out; }
+    /* the bill fills the whole width of the panel at a readable size; scroll up / down to see all of it */
+    .pv-body { padding: 8px; overflow-y: scroll; overflow-x: auto; }
+    .pv-body img { width: 100%; max-width: none; height: auto; margin: 0 0 8px; }
+    /* in preview mode the list search / filter icons are not needed */
+    .bd-panel.preview-mode .bd-search-wrap, .bd-panel.preview-mode .bd-actions { display: none; }
+    .pv-msg { padding: 60px 20px; text-align: center; color: #5f6b85; font-weight: 600; }
+
+    /* ---------- responsive ---------- */
+    @media (max-width: 1100px) {
+      main { grid-template-columns: 1fr; gap: 14px; }
+      .splitter { display: none; }
+    }
+    @media (max-width: 700px) {
+      main { min-height: 0; }
+      table.bd-table { }
+      .bd-scroll { max-height: 70vh; }
+      .topbar { padding: 12px 16px; }
+      .topbar .tag, .details-btn span { display: none; }
+      .topbar .right { gap: 10px; }
+      .topbar .today { padding-left: 12px; font-size: 12.5px; }
+      .topbar .today svg.i { display: none; }
+      .details-btn { padding: 0 12px; }
+      .bd-head { flex-wrap: wrap; }
+      .bd-search-wrap { order: 5; flex-basis: 100%; }
+      .form-body, .form-head, .form-foot { padding-left: 16px; padding-right: 16px; }
+      .grid { grid-template-columns: 1fr; }
+      .modal-grid { grid-template-columns: 1fr; }
+      .modal-grid .k { border-bottom: 0; padding-bottom: 0; }
+    }
+  </style>
+</head>
+<body>
+  <!-- icon sprite -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <symbol id="i-doc" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 13h6M9 17h6M9 9h2"/></symbol>
+      <symbol id="i-docplus" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h5"/><path d="M14 3v5h5v3"/><path d="M9 9h2M9 13h4"/><circle cx="18" cy="18" r="3.6" fill="#fff"/><path d="M18 16.2v3.6M16.2 18h3.6"/></symbol>
+      <symbol id="i-list" viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h4"/></symbol>
+      <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5"/><path d="M16 4.8a3.2 3.2 0 0 1 0 6.1M17.5 14.8c2.2.6 3.5 2.4 3.5 5.2"/></symbol>
+      <symbol id="i-bank" viewBox="0 0 24 24"><path d="M3 9.5 12 4l9 5.5"/><path d="M5 10v8M9.5 10v8M14.5 10v8M19 10v8"/><path d="M3 21h18M4 18h16"/></symbol>
+      <symbol id="i-cal" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M8 3v4M16 3v4M3.5 10h17"/><path d="M8 14h2M12 14h2M8 17.5h2"/></symbol>
+      <symbol id="i-brief" viewBox="0 0 24 24"><rect x="3" y="7.5" width="18" height="12.5" rx="2"/><path d="M9 7.5V6a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v1.5M3 13h18"/></symbol>
+      <symbol id="i-box" viewBox="0 0 24 24"><path d="M12 3 20 7.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5 12 12l8-4.5M12 12v9"/></symbol>
+      <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5z"/><path d="m3 13 9 5 9-5"/></symbol>
+      <symbol id="i-tag" viewBox="0 0 24 24"><path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="8.5" r="1.2"/></symbol>
+      <symbol id="i-rupee" viewBox="0 0 24 24"><path d="M7 5h10M7 9.5h10M7 5c5 0 7 1.5 7 4.5S11 14 7 14l7 6"/></symbol>
+      <symbol id="i-percent" viewBox="0 0 24 24"><path d="M19 5 5 19"/><circle cx="7" cy="7" r="2.4"/><circle cx="17" cy="17" r="2.4"/></symbol>
+      <symbol id="i-check" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="m8.5 12.5 2.5 2.5 4.5-5"/></symbol>
+      <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
+      <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 21s6.5-5.6 6.5-11a6.5 6.5 0 0 0-13 0c0 5.4 6.5 11 6.5 11z"/><circle cx="12" cy="10" r="2.3"/></symbol>
+      <symbol id="i-chev" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+      <symbol id="i-left" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></symbol>
+      <symbol id="i-right" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+      <symbol id="i-save" viewBox="0 0 24 24"><path d="M5 3h11l4 4v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M7 3v5h8V3M7 21v-7h10v7"/></symbol>
+      <symbol id="i-table" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M3.5 10h17M3.5 15h17M9.5 4.5v15"/></symbol>
+      <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 4v5h-5"/></symbol>
+      <symbol id="i-reset" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.6-5.9"/><path d="M4 4v5h5"/></symbol>
+      <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+      <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></symbol>
+      <symbol id="i-filter" viewBox="0 0 24 24"><path d="M4 5h16l-6 7.5V19l-4 2v-8.5z"/></symbol>
+      <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11M7.5 11 12 15.5 16.5 11M5 19.5h14"/></symbol>
+      <symbol id="i-bars" viewBox="0 0 24 24"><path d="M5 20v-8M12 20V5M19 20v-5"/></symbol>
+      <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V5M7.5 9 12 4.5 16.5 9M5 19.5h14"/></symbol>
+    </defs>
+  </svg>
+
+  <div class="topbar">
+    <div class="brand">
+      <svg class="i"><use href="#i-doc"/></svg>
+      <h1>Bill Entry</h1>
+      <span class="tag">Create, view and manage bills</span>
+    </div>
+    <div class="right">
+      <input type="file" id="pdfInput" accept="application/pdf,.pdf" multiple hidden>
+      <div class="today">
+        <svg class="i"><use href="#i-cal"/></svg>
+        <span id="todayLabel"></span>
+      </div>
+    </div>
+  </div>
+
+  <nav class="tabs">
+    <button type="button" class="tab active" id="tabManual"><svg class="i"><use href="#i-docplus"/></svg>Manual Entry</button>
+    <button type="button" class="tab" id="tabUpload"><svg class="i"><use href="#i-upload"/></svg>Upload PDF</button>
+    <button type="button" class="tab" id="tabCost"><svg class="i"><use href="#i-rupee"/></svg>AI Cost</button>
+  </nav>
+
+  <main>
+    <!-- ================= LEFT: Bill Details ================= -->
+    <section class="panel bd-panel" id="bdPanel">
+      <div class="bd-head">
+        <div class="bd-title">
+          <svg class="i"><use href="#i-doc"/></svg>
+          <div>
+            <h2 id="bdTitle">Bill Details</h2>
+            <p id="bdCount">Loading...</p>
+          </div>
+        </div>
+        <div class="bd-search-wrap">
+          <svg class="i"><use href="#i-search"/></svg>
+          <input type="text" class="bd-search" id="bdSearch" placeholder="Search PO No., Bill No., Vendor, Item..." autocomplete="off">
+        </div>
+        <div class="bd-actions">
+          <button type="button" class="bd-icon-btn" id="bdFilter" title="Filter" aria-label="Filter">
+            <svg class="i"><use href="#i-filter"/></svg><span class="dot" id="bdFilterDot"></span>
+          </button>
+          <button type="button" class="bd-icon-btn" id="bdRefresh" title="Refresh" aria-label="Refresh"><svg class="i"><use href="#i-refresh"/></svg></button>
+          <button type="button" class="bd-icon-btn" id="bdDownload" title="Download CSV" aria-label="Download CSV"><svg class="i"><use href="#i-download"/></svg></button>
+
+          <div class="filter-pop" id="filterPop">
+            <h4>Filter bills</h4>
+            <label for="fProject">Project</label>
+            <select id="fProject"><option value="">All projects</option></select>
+            <label for="fType">Type</label>
+            <select id="fType"><option value="">All types</option></select>
+            <div class="two">
+              <div><label for="fFrom">Bill date from</label><input type="date" id="fFrom"></div>
+              <div><label for="fTo">Bill date to</label><input type="date" id="fTo"></div>
+            </div>
+            <div class="actions">
+              <button type="button" class="btn secondary" id="fClear" style="height:38px;padding:0 18px">Clear filters</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="bd-body">
+        <div class="bd-scroll" id="bdScroll"></div>
+      </div>
+
+      <div class="pv-body" id="pvBody"></div>
+
+      <div class="bd-foot">
+        <div class="bd-showing"><svg class="i"><use href="#i-bars"/></svg><span id="bdShowing"></span></div>
+      </div>
+    </section>
+
+    <div class="splitter" id="splitter" title="Drag to resize (double-click to reset)"></div>
+
+    <!-- ================= RIGHT: New Bill Entry ================= -->
+    <section class="panel form-panel">
+      <div class="form-head">
+        <svg class="i"><use href="#i-docplus"/></svg>
+        <div>
+          <h2>New Bill Entry</h2>
+          <p>Enter bill details below to create a new record</p>
+        </div>
+      </div>
+
+      <div class="queue-bar" id="queueBar">
+        <div class="qb-top">
+          <div class="qb-title"><span id="qbCount" style="margin-left:0;color:inherit;font-weight:700"></span><span id="qbFile"></span></div>
+          <div class="qb-actions">
+            <button type="button" class="qb-btn" id="qbView">Show bill list</button>
+            <button type="button" class="qb-btn" id="qbRefill">Re-fill</button>
+            <button type="button" class="qb-btn" id="qbSkip">Skip bill</button>
+            <button type="button" class="qb-btn danger" id="qbStop">Stop</button>
+          </div>
+        </div>
+        <div class="qb-msg" id="qbMsg"></div>
+        <ul class="qb-hints" id="qbHints"></ul>
+      </div>
+
+      <form id="billForm" autocomplete="off">
+        <div class="form-body">
+          <div id="status" class="status"></div>
+
+          <div class="grid">
+            <div class="field">
+              <div class="ico"><svg class="i"><use href="#i-list"/></svg></div>
+              <div class="fbody">
+                <label for="woNo">PO./WO. No.<span class="req">*</span></label>
+                <div class="combo" data-options-key="woNo">
+                  <div class="combo-control">
+                    <input id="woNo" name="PO / WO No." placeholder="Search PO./WO. No." autocomplete="off" required>
+                    <button type="button" class="combo-button" aria-label="Open PO./WO. No. options"><svg class="i"><use href="#i-chev"/></svg></button>
+                  </div>
+                  <div class="combo-menu" role="listbox"></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="field">
+              <div class="ico"><svg class="i"><use href="#i-doc"/></svg></div>
+              <div class="fbody">
+                <label for="poBillNo">Bill/ Invoice No.<span class="req">*</span></label>
+                <div class="combo" data-options-key="poBillNo" data-allow-new="true" data-menu-limit="300">
+                  <div class="combo-control">
+                    <input id="poBillNo" name="Bill/Invoice No." placeholder="Search, or type / paste a new one" autocomplete="off" required>
+                    <button type="button" class="combo-button" aria-label="Open Bill/ Invoice No. options"><svg class="i"><use href="#i-chev"/></svg></button>
+                  </div>
+                  <div class="combo-menu" role="listbox"></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="field">
+              <div class="ico"><svg class="i"><use href="#i-users"/></svg></div>
+              <div class="fbody">
+                <label for="supplierName">Supplier Name<span class="req">*</span></label>
+                <div class="combo" data-options-key="supplierName">
+                  <div class="combo-control">
+                    <input id="supplierName" name="Supplier Name" placeholder="Search" autocomplete="off" required>
+                    <button type="button" class="combo-button" aria-label="Open Supplier Name options"><svg class="i"><use href="#i-chev"/></svg></button>
+                  </div>
+                  <div class="combo-menu" role="listbox"></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="field">
+              <div class="ico"><svg class="i"><use href="#i-bank"/></svg></div>
+              <div class="fbody">
+                <label for="legalName">Legal Name (Optional)</label>
+                <input id="legalName" name="Legal Name(Optional)" placeholder="Enter legal name">
+              </div>
+            </div>
+
+            <div class="field">
+              <div class="ico"><svg class="i"><use href="#i-cal"/></svg></div>
+              <div class="fbody">
+                <label for="billDate">Bill Date<span class="req">*</span></label>
+                <div class="date-wrap">
+                  <input id="billDate" name="Bill Date" type="date" required>
+                  <svg class="i"><use href="#i-cal"/></svg>
+                </div>
+              </div>
+            </div>
+
+            <div class="field">
+              <div class="ico"><svg class="i"><use href="#i-layers"/></svg></div>
+              <div class="fbody">
+                <label for="project">PROJECT<span class="req">*</span></label>
+                <div class="combo" data-options-key="project">
+                  <div class="combo-control">
+                    <input id="project" name="PROJECT" placeholder="Search" autocomplete="off" required>
+                    <button type="button" class="combo-button" aria-label="Open PROJECT options"><svg class="i"><use href="#i-chev"/></svg></button>
+                  </div>
+                  <div class="combo-menu" role="listbox"></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="field full">
+              <div class="ico"><svg class="i"><use href="#i-box"/></svg></div>
+              <div class="fbody">
+                <label for="item">Item<span class="req">*</span></label>
+                <div class="textarea-wrap">
+                  <textarea id="item" name="Item" maxlength="500" placeholder="Enter item description, details, notes etc." required></textarea>
+                  <span class="counter" id="itemCounter">0/500</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="field">
+              <div class="ico"><svg class="i"><use href="#i-rupee"/></svg></div>
+              <div class="fbody">
+                <label for="amount">AMOUNT<span class="req">*</span></label>
+                <input id="amount" name="AMOUNT" type="number" step="0.01" min="0" placeholder="Enter amount" required>
+              </div>
+            </div>
+
+            <div class="field">
+              <div class="ico"><svg class="i"><use href="#i-percent"/></svg></div>
+              <div class="fbody">
+                <label for="gstNonGst">GST/NON-GST<span class="req">*</span></label>
+                <div class="combo" data-options-key="gstNonGst">
+                  <div class="combo-control">
+                    <input id="gstNonGst" name="GST/NON-GST" placeholder="Search" autocomplete="off" required>
+                    <button type="button" class="combo-button" aria-label="Open GST/NON-GST options"><svg class="i"><use href="#i-chev"/></svg></button>
+                  </div>
+                  <div class="combo-menu" role="listbox"></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="field">
+              <div class="ico"><svg class="i"><use href="#i-doc"/></svg></div>
+              <div class="fbody">
+                <label for="typeOfBill">TYPE OF BILL<span class="req">*</span></label>
+                <div class="combo" data-options-key="typeOfBill">
+                  <div class="combo-control">
+                    <input id="typeOfBill" name="TYPE OF BILL" placeholder="Search" autocomplete="off" required>
+                    <button type="button" class="combo-button" aria-label="Open TYPE OF BILL options"><svg class="i"><use href="#i-chev"/></svg></button>
+                  </div>
+                  <div class="combo-menu" role="listbox"></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="auto-group collapsed" id="autoGroup">
+              <button type="button" class="auto-toggle" id="autoToggle" aria-expanded="false">
+                <span>Auto-filled details <em>(read only)</em></span>
+                <svg class="i"><use href="#i-chev"/></svg>
+              </button>
+              <div class="auto-body">
+                <div class="field full">
+                  <div class="ico"><svg class="i"><use href="#i-check"/></svg></div>
+                  <div class="fbody">
+                    <label for="taskName">Task Name</label>
+                    <input id="taskName" name="Task Name" placeholder="Auto-filled" readonly tabindex="-1">
+                  </div>
+                </div>
+                <div class="field">
+                  <div class="ico"><svg class="i"><use href="#i-clock"/></svg></div>
+                  <div class="fbody">
+                    <label for="paymentTerms">Payment Terms (Lead Time)</label>
+                    <input id="paymentTerms" name="Payment Terms(Lead Time)" placeholder="Auto-filled" readonly tabindex="-1">
+                  </div>
+                </div>
+                <div class="field">
+                  <div class="ico"><svg class="i"><use href="#i-pin"/></svg></div>
+                  <div class="fbody">
+                    <label for="pointOfUsage">Point of Usage</label>
+                    <input id="pointOfUsage" name="Point of Usage" placeholder="Auto-filled" readonly tabindex="-1">
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="form-foot">
+          <button type="button" class="btn secondary" id="refreshListsButton" title="Read Master again (new PO./WO. No., suppliers)"><svg class="i"><use href="#i-refresh"/></svg>Refresh lists</button>
+          <button type="button" class="btn secondary" id="resetButton"><svg class="i"><use href="#i-reset"/></svg>Clear</button>
+          <button type="submit" class="btn primary" id="submitButton"><svg class="i"><use href="#i-save"/></svg>Save Bill Entry</button>
+        </div>
+      </form>
+    </section>
+    <!-- ================= AI Cost tab ================= -->
+    <section class="panel cost-panel" id="costPanel">
+      <div class="bd-head">
+        <div class="bd-title">
+          <svg class="i"><use href="#i-rupee"/></svg>
+          <div>
+            <h2>AI Reading Cost</h2>
+            <p id="costSub">Cost of reading each uploaded bill</p>
+          </div>
+        </div>
+        <div style="flex:1"></div>
+        <div class="bd-actions">
+          <button type="button" class="bd-icon-btn" id="costRefresh" title="Refresh" aria-label="Refresh"><svg class="i"><use href="#i-refresh"/></svg></button>
+        </div>
+      </div>
+      <div class="cost-cards" id="costCards"></div>
+      <div class="cost-scroll" id="costScroll"></div>
+      <div class="bd-foot">
+        <div class="bd-showing"><svg class="i"><use href="#i-bars"/></svg><span id="costFoot"></span></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Row detail modal -->
+  <div class="modal" id="detailModal">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3 id="detailTitle">Bill details</h3>
+        <div class="modal-actions">
+          <button type="button" class="modal-btn" id="detailEdit">Edit</button>
+          <button type="button" class="modal-btn primary" id="detailSave" hidden>Save changes</button>
+          <button type="button" class="modal-btn" id="detailCancel" hidden>Cancel</button>
+          <button type="button" class="bd-icon-btn" id="detailClose" aria-label="Close"><svg class="i"><use href="#i-close"/></svg></button>
+        </div>
+      </div>
+      <div class="modal-grid" id="detailGrid"></div>
+      <div class="detail-msg" id="detailMsg"></div>
+    </div>
+  </div>
+
+  <script>
+    const state = {
+      masterRows: [],
+      allVendorOptions: [],
+      formBillNos: [],      // Bill/ Invoice No. values from the entry sheet (fallback)
+      addedBillNos: []      // saved in this session (Bill Details list may lag a few minutes)
+    };
+
+    const fields = [
+      'PO / WO No.',
+      'Bill/Invoice No.',
+      'Supplier Name',
+      'Legal Name(Optional)',
+      'Bill Date',
+      'PROJECT',
+      'Item',
+      'AMOUNT',
+      'GST/NON-GST',
+      'TYPE OF BILL',
+      'Task Name',
+      'Payment Terms(Lead Time)',
+      'Point of Usage'
+    ];
+
+    // Columns shown in the Bill Details table (matched against sheet headers by alias)
+    // Known columns get an icon / alignment / pixel width. Every other sheet column is shown too.
+    const VIEW_COLS = [
+      { key: 'sl',      icon: '',         cls: 'sl',   w: 70,  aliases: ['slno'] },
+      { key: 'bill',    icon: 'i-doc',    cls: 'bill', w: 160, aliases: ['ponobillno', 'billinvoiceno', 'billno', 'invoiceno'] },
+      { key: 'vendor',  icon: 'i-users',  cls: '',     w: 210, aliases: ['vendorname', 'suppliername', 'vendor', 'supplier'] },
+      { key: 'item',    icon: 'i-box',    cls: '',     w: 230, aliases: ['item', 'itemname'] },
+      { key: 'qty',     icon: 'i-layers', cls: 'ctr',  w: 70,  aliases: ['qty', 'quantity'] },
+      { key: 'amount',  icon: 'i-rupee',  cls: 'num',  w: 120, aliases: ['amount'] },
+      { key: 'date',    icon: 'i-cal',    cls: '',     w: 115, aliases: ['billdate', 'date'] },
+      { key: 'project', icon: 'i-brief',  cls: '',     w: 120, aliases: ['project'] },
+      { key: 'type',    icon: 'i-tag',    cls: '',     w: 155, aliases: ['typeofbill', 'type'] },
+      { key: 'gst',     icon: 'i-percent', cls: '',    w: 135, aliases: ['gstnongst'] },
+      { key: 'wo',      icon: 'i-list',   cls: '',     w: 140, aliases: ['wono', 'powono', 'powonumber'] },
+      { key: 'ts',      icon: 'i-clock',  cls: 'ts',   w: 170, aliases: ['timestamp', 'entrytimestamp', 'entrytime'] },
+      { key: 'task',    icon: 'i-check',  cls: '',     w: 280, aliases: ['taskname'] },
+      { key: 'terms',   icon: 'i-clock',  cls: '',     w: 170, aliases: ['paymenttermsleadtime'] },
+      { key: 'usage',   icon: 'i-pin',    cls: '',     w: 160, aliases: ['pointofusage'] },
+      { key: 'legal',   icon: 'i-bank',   cls: '',     w: 210, aliases: ['legalnameoptional', 'legalname'] }
+    ];
+
+    const billDetails = {
+      token: 0,
+      started: false,
+      loading: false,
+      complete: false,
+      failed: false,
+      headers: [],
+      rows: [],
+      view: [],          // [{ idx, key, label, icon, cls }]
+      filtered: [],
+      total: 0,
+      sortCol: -1,       // index into headers
+      sortDir: 1,
+      page: 1,
+      firstChunk: 100,      // newest rows first: instant first paint
+      nextChunk: 3000,
+      searchTimer: null,
+      filters: { project: '', type: '', from: '', to: '' }
+    };
+
+    document.addEventListener('DOMContentLoaded', () => {
+      showToday();
+      bindEvents();
+      bindBillDetailsEvents();
+      bindQueueEvents();
+      initCombos();
+      setToday();
+      updateItemCounter();
+      loadFormData();
+      loadBillDetails();
+    });
+
+    function showToday() {
+      const label = new Date().toLocaleDateString('en-GB', {
+        weekday: 'short', day: '2-digit', month: 'short', year: 'numeric'
+      });
+      document.getElementById('todayLabel').textContent = label;
+    }
+
+    function updateItemCounter() {
+      const len = document.getElementById('item').value.length;
+      document.getElementById('itemCounter').textContent = len + '/500';
+    }
+
+    function bindEvents() {
+      document.getElementById('autoToggle').addEventListener('click', () => {
+        const group = document.getElementById('autoGroup');
+        const collapsed = group.classList.toggle('collapsed');
+        document.getElementById('autoToggle').setAttribute('aria-expanded', String(!collapsed));
+      });
+      document.getElementById('item').addEventListener('input', updateItemCounter);
+      document.getElementById('billForm').addEventListener('submit', submitForm);
+      document.getElementById('resetButton').addEventListener('click', () => {
+        resetFormState();
+        showStatus('', '');
+      });
+      document.getElementById('refreshListsButton').addEventListener('click', () => {
+        showStatus('Reading Master...', '');
+        loadFormData(true, () => showStatus('Lists refreshed from Master.', 'ok'));
+      });
+      document.getElementById('woNo').addEventListener('blur', enforceWoFromList);
+      document.getElementById('woNo').addEventListener('change', refreshDependentFields);
+      document.getElementById('woNo').addEventListener('input', refreshDependentFields);
+      document.getElementById('supplierName').addEventListener('change', refreshDependentFields);
+      document.getElementById('supplierName').addEventListener('input', refreshDependentFields);
+      document.addEventListener('click', (event) => {
+        if (!event.target.closest('.combo')) {
+          closeAllCombos();
+        }
+        if (!event.target.closest('#filterPop') && !event.target.closest('#bdFilter')) {
+          document.getElementById('filterPop').classList.remove('show');
+        }
+      });
+    }
+
+    /* ---------------- Bill Details (left panel) ---------------- */
+    function bindSplitter() {
+      const main = document.querySelector('main');
+      const splitter = document.getElementById('splitter');
+      const KEY = 'billEntryLeftW';
+      const MIN_LEFT = 420;
+      const MIN_RIGHT = 480;
+
+      function apply(px) {
+        const rect = main.getBoundingClientRect();
+        const cs = getComputedStyle(main);
+        const inner = rect.width - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 14;
+        const w = Math.min(Math.max(px, MIN_LEFT), Math.max(inner - MIN_RIGHT, MIN_LEFT));
+        main.style.setProperty('--leftW', w + 'px');
+        return w;
+      }
+      try {
+        const saved = Number(localStorage.getItem(KEY));
+        if (saved && window.innerWidth > 1100) { apply(saved); }
+      } catch (e) { /* storage not available */ }
+
+      let dragging = false;
+      splitter.addEventListener('pointerdown', (e) => {
+        dragging = true;
+        splitter.setPointerCapture(e.pointerId);
+        splitter.classList.add('dragging');
+        document.body.classList.add('resizing');
+        e.preventDefault();
+      });
+      splitter.addEventListener('pointermove', (e) => {
+        if (!dragging) { return; }
+        const rect = main.getBoundingClientRect();
+        const padL = parseFloat(getComputedStyle(main).paddingLeft);
+        apply(e.clientX - rect.left - padL - 7);
+      });
+      const stop = (e) => {
+        if (!dragging) { return; }
+        dragging = false;
+        splitter.classList.remove('dragging');
+        document.body.classList.remove('resizing');
+        try { localStorage.setItem(KEY, String(parseFloat(main.style.getPropertyValue('--leftW')) || '')); } catch (err) { /* ignore */ }
+      };
+      splitter.addEventListener('pointerup', stop);
+      splitter.addEventListener('pointercancel', stop);
+      splitter.addEventListener('dblclick', () => {
+        main.style.removeProperty('--leftW');
+        try { localStorage.removeItem(KEY); } catch (err) { /* ignore */ }
+      });
+    }
+
+    // Click and drag the table sideways / up and down with the mouse
+    function enableDragScroll(el) {
+      let down = false;
+      let moved = false;
+      let sx = 0;
+      let sy = 0;
+      let sl = 0;
+      let st = 0;
+      el.addEventListener('mousedown', (e) => {
+        if (e.button !== 0) { return; }
+        down = true;
+        moved = false;
+        sx = e.clientX;
+        sy = e.clientY;
+        sl = el.scrollLeft;
+        st = el.scrollTop;
+      });
+      window.addEventListener('mousemove', (e) => {
+        if (!down) { return; }
+        const dx = e.clientX - sx;
+        const dy = e.clientY - sy;
+        if (!moved && Math.abs(dx) + Math.abs(dy) > 5) {
+          moved = true;
+          el.classList.add('grabbing');
+        }
+        if (moved) {
+          el.scrollLeft = sl - dx;
+          el.scrollTop = st - dy;
+        }
+      });
+      window.addEventListener('mouseup', () => {
+        if (!down) { return; }
+        down = false;
+        el.classList.remove('grabbing');
+      });
+      // a drag must not open the row popup
+      el.addEventListener('click', (e) => {
+        if (moved) {
+          e.stopPropagation();
+          e.preventDefault();
+          moved = false;
+        }
+      }, true);
+    }
+
+    function bindBillDetailsEvents() {
+      bindSplitter();
+      document.getElementById('bdRefresh').addEventListener('click', () => loadBillDetails());
+      document.getElementById('bdScroll').addEventListener('scroll', onBillScroll);
+      enableDragScroll(document.getElementById('bdScroll'));
+      document.getElementById('bdDownload').addEventListener('click', downloadBillDetailsCsv);
+      document.getElementById('bdFilter').addEventListener('click', () => {
+        document.getElementById('filterPop').classList.toggle('show');
+      });
+      document.getElementById('bdSearch').addEventListener('input', () => {
+        clearTimeout(billDetails.searchTimer);
+        billDetails.searchTimer = setTimeout(() => applyBillDetailsFilter(false), 200);
+      });
+      ['fProject', 'fType', 'fFrom', 'fTo'].forEach((id) => {
+        document.getElementById(id).addEventListener('change', () => {
+          billDetails.filters = {
+            project: document.getElementById('fProject').value,
+            type: document.getElementById('fType').value,
+            from: document.getElementById('fFrom').value,
+            to: document.getElementById('fTo').value
+          };
+          applyBillDetailsFilter(false);
+        });
+      });
+      document.getElementById('fClear').addEventListener('click', () => {
+        ['fProject', 'fType', 'fFrom', 'fTo'].forEach((id) => { document.getElementById(id).value = ''; });
+        billDetails.filters = { project: '', type: '', from: '', to: '' };
+        applyBillDetailsFilter(false);
+      });
+      document.getElementById('detailClose').addEventListener('click', closeDetail);
+      document.getElementById('detailEdit').addEventListener('click', () => { setDetailMsg('', ''); renderDetail(true); });
+      document.getElementById('detailCancel').addEventListener('click', () => { setDetailMsg('', ''); renderDetail(false); });
+      document.getElementById('detailSave').addEventListener('click', saveDetail);
+      document.getElementById('detailModal').addEventListener('mousedown', (event) => {
+        if (event.target.id === 'detailModal') {
+          closeDetail();
+        }
+      });
+      document.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape') {
+          closeDetail();
+          document.getElementById('filterPop').classList.remove('show');
+        }
+      });
+    }
+
+    function loadBillDetails() {
+      const token = ++billDetails.token;
+      billDetails.started = true;
+      billDetails.loading = true;
+      billDetails.complete = false;
+      billDetails.failed = false;
+      billDetails.headers = [];
+      billDetails.rows = [];
+      billDetails.view = [];
+      billDetails.filtered = [];
+      billDetails.total = 0;
+      billDetails.sortCol = -1;
+      billDetails.sortDir = 1;
+      billDetails.shownTarget = 0;
+      document.getElementById('bdScroll').scrollTop = 0;
+      setRefreshBusy(true);
+      setBillDetailsMessage('Loading latest entries...', false);
+      document.getElementById('bdCount').textContent = 'Loading...';
+      document.getElementById('bdShowing').textContent = '';
+      fetchBillDetailsPage(token, 0, billDetails.firstChunk);
+    }
+
+    function fetchBillDetailsPage(token, offset, limit) {
+      google.script.run
+        .withSuccessHandler((data) => {
+          if (token !== billDetails.token) {
+            return;
+          }
+          billDetails.total = data.total || 0;
+          if (offset === 0) {
+            billDetails.headers = data.headers || [];
+            billDetails.rows = data.rows || [];
+            buildViewColumns();
+            buildFilterOptions();
+            applyBillDetailsFilter(false);
+          } else {
+            billDetails.rows = billDetails.rows.concat(data.rows || []);
+            buildFilterOptions();
+            applyBillDetailsFilter(true);
+          }
+          syncBillNoOptions();
+          if (data.hasMore) {
+            fetchBillDetailsPage(token, data.nextOffset, billDetails.nextChunk);
+          } else {
+            billDetails.loading = false;
+            billDetails.complete = true;
+            setRefreshBusy(false);
+            renderBillDetails();
+          }
+        })
+        .withFailureHandler((error) => {
+          if (token !== billDetails.token) {
+            return;
+          }
+          billDetails.loading = false;
+          billDetails.failed = true;
+          setRefreshBusy(false);
+          if (offset === 0) {
+            setBillDetailsMessage(error.message || String(error), true);
+            document.getElementById('bdCount').textContent = 'Could not load';
+          } else {
+            document.getElementById('bdCount').textContent =
+              billDetails.rows.length + ' entries loaded (stopped)';
+          }
+        })
+        .getBillDetailsPage(offset, limit);
+    }
+
+    function setRefreshBusy(isBusy) {
+      const btn = document.getElementById('bdRefresh');
+      btn.disabled = isBusy;
+      btn.classList.toggle('spin', isBusy);
+    }
+
+    function setBillDetailsMessage(text, isError) {
+      const scroll = document.getElementById('bdScroll');
+      scroll.innerHTML = '';
+      const div = document.createElement('div');
+      div.className = 'bd-msg' + (isError ? ' error' : '');
+      div.textContent = text;
+      scroll.appendChild(div);
+    }
+
+    // Map sheet headers to the display columns. Falls back to the first 9 headers.
+    function buildViewColumns() {
+      const used = {};
+      billDetails.view = billDetails.headers.map((header, idx) => {
+        const norm = normalizeText2(header);
+        const def = VIEW_COLS.filter((c) => !used[c.key] && c.aliases.indexOf(norm) !== -1)[0];
+        if (def) {
+          used[def.key] = true;
+          return { idx: idx, key: def.key, label: DETAIL_LABELS[headerKey(header)] || header, icon: def.icon, cls: def.cls, w: def.w };
+        }
+        return { idx: idx, key: 'x' + idx, label: DETAIL_LABELS[headerKey(header)] || header, icon: '', cls: '', w: 160 };
+      });
+    }
+
+    function normalizeText2(value) {
+      return String(value || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    }
+
+    function colIndexByKey(key) {
+      const col = billDetails.view.filter((c) => c.key === key)[0];
+      return col ? col.idx : -1;
+    }
+
+    function buildFilterOptions() {
+      fillFilterSelect('fProject', colIndexByKey('project'));
+      fillFilterSelect('fType', colIndexByKey('type'));
+    }
+
+    function fillFilterSelect(selectId, colIdx) {
+      const select = document.getElementById(selectId);
+      const current = select.value;
+      const firstLabel = select.options[0].textContent;
+      if (colIdx < 0) {
+        select.disabled = true;
+        return;
+      }
+      const seen = {};
+      const values = [];
+      billDetails.rows.forEach((row) => {
+        const v = row[colIdx];
+        const key = String(v).toLowerCase();
+        if (v && !seen[key]) {
+          seen[key] = true;
+          values.push(v);
+        }
+      });
+      values.sort((a, b) => a.localeCompare(b));
+      select.innerHTML = '';
+      const first = document.createElement('option');
+      first.value = '';
+      first.textContent = firstLabel;
+      select.appendChild(first);
+      values.forEach((v) => {
+        const opt = document.createElement('option');
+        opt.value = v;
+        opt.textContent = v;
+        select.appendChild(opt);
+      });
+      select.value = current;
+    }
+
+    // dd/mm/yyyy (or dd-mm-yyyy, yyyy-mm-dd) -> timestamp, NaN if unknown
+    function parseDisplayDate(text) {
+      const s = String(text || '').trim();
+      // dd/mm/yyyy with optional time (hh:mm[:ss] [AM|PM])
+      let m = s.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})(?:[ ,T]+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(AM|PM)?)?$/i);
+      if (m) {
+        const y = Number(m[3].length === 2 ? '20' + m[3] : m[3]);
+        let hh = Number(m[4] || 0);
+        if (m[7]) {
+          const pm = m[7].toUpperCase() === 'PM';
+          hh = (hh % 12) + (pm ? 12 : 0);
+        }
+        return new Date(y, Number(m[2]) - 1, Number(m[1]), hh, Number(m[5] || 0), Number(m[6] || 0)).getTime();
+      }
+      m = s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+      if (m) {
+        return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).getTime();
+      }
+      return NaN;
+    }
+
+    function activeFilterCount() {
+      const f = billDetails.filters;
+      return [f.project, f.type, f.from, f.to].filter(Boolean).length;
+    }
+
+    function applyBillDetailsFilter(keepPage) {
+      const query = document.getElementById('bdSearch').value.trim().toLowerCase();
+      const f = billDetails.filters;
+      const projIdx = colIndexByKey('project');
+      const typeIdx = colIndexByKey('type');
+      const dateIdx = colIndexByKey('date');
+      const fromTs = f.from ? parseDisplayDate(f.from) : NaN;
+      const toTs = f.to ? parseDisplayDate(f.to) : NaN;
+
+      let rows = billDetails.rows;
+      if (query || f.project || f.type || f.from || f.to) {
+        rows = rows.filter((row) => {
+          if (query && !row.some((cell) => cell.toLowerCase().indexOf(query) !== -1)) {
+            return false;
+          }
+          if (f.project && projIdx >= 0 && String(row[projIdx]).toLowerCase() !== f.project.toLowerCase()) {
+            return false;
+          }
+          if (f.type && typeIdx >= 0 && String(row[typeIdx]).toLowerCase() !== f.type.toLowerCase()) {
+            return false;
+          }
+          if ((!isNaN(fromTs) || !isNaN(toTs)) && dateIdx >= 0) {
+            const ts = parseDisplayDate(row[dateIdx]);
+            if (isNaN(ts)) {
+              return false;
+            }
+            if (!isNaN(fromTs) && ts < fromTs) {
+              return false;
+            }
+            if (!isNaN(toTs) && ts > toTs) {
+              return false;
+            }
+          }
+          return true;
+        });
+      }
+      billDetails.filtered = rows === billDetails.rows ? rows.slice() : rows;
+      if (billDetails.sortCol >= 0) {
+        sortBillDetailsRows();
+      }
+      if (!keepPage) {
+        billDetails.shownTarget = 0;
+        document.getElementById('bdScroll').scrollTop = 0;
+      }
+
+      const n = activeFilterCount();
+      const dot = document.getElementById('bdFilterDot');
+      dot.textContent = n;
+      dot.classList.toggle('show', n > 0);
+
+      renderBillDetails();
+    }
+
+    function sortValue(raw) {
+      const num = Number(String(raw).replace(/,/g, ''));
+      if (raw !== '' && !isNaN(num)) {
+        return { t: 'n', v: num };
+      }
+      const ts = parseDisplayDate(raw);
+      if (!isNaN(ts)) {
+        return { t: 'n', v: ts };
+      }
+      return { t: 's', v: String(raw) };
+    }
+
+    function sortBillDetailsRows() {
+      const col = billDetails.sortCol;
+      const dir = billDetails.sortDir;
+      billDetails.filtered.sort((a, b) => {
+        const x = sortValue(a[col]);
+        const y = sortValue(b[col]);
+        if (x.t === 'n' && y.t === 'n') {
+          return (x.v - y.v) * dir;
+        }
+        return String(a[col]).localeCompare(String(b[col])) * dir;
+      });
+    }
+
+    function formatAmount(raw) {
+      const s = String(raw || '').trim();
+      if (/^-?[\d,]+(\.\d+)?$/.test(s)) {
+        const num = Number(s.replace(/,/g, ''));
+        if (!isNaN(num)) {
+          return num.toLocaleString('en-IN', { maximumFractionDigits: 2 });
+        }
+      }
+      return s;
+    }
+
+    function badgeClass(text) {
+      const t = String(text || '').toLowerCase();
+      if (t === 'material') { return 'b-blue'; }
+      if (t === 'accounts') { return 'b-purple'; }
+      if (t === 'site-contractor') { return 'b-green'; }
+      if (t === 'ho') { return 'b-amber'; }
+      if (t === 'marketing') { return 'b-pink'; }
+      return 'b-grey';
+    }
+
+    function renderBillDetails() {
+      const scroll = document.getElementById('bdScroll');
+      const total = billDetails.filtered.length;
+      const loaded = billDetails.rows.length;
+
+      // header count
+      let countText = (billDetails.total || loaded).toLocaleString('en-IN') + ' entries';
+      if (total !== loaded) {
+        countText = total.toLocaleString('en-IN') + ' of ' + loaded.toLocaleString('en-IN') + ' entries';
+      }
+      if (!billDetails.complete && !billDetails.failed && billDetails.started) {
+        countText += ' · loading ' + loaded.toLocaleString('en-IN') + '/' + (billDetails.total || 0).toLocaleString('en-IN') + '…';
+      }
+      document.getElementById('bdCount').textContent = countText;
+
+      if (!billDetails.headers.length) {
+        if (billDetails.complete) {
+          setBillDetailsMessage('No data found.', false);
+        }
+        document.getElementById('bdShowing').textContent = '';
+        return;
+      }
+
+      scroll.innerHTML = '';
+      const table = document.createElement('table');
+      table.className = 'bd-table';
+      table.style.width = billDetails.view.reduce((sum, c) => sum + c.w, 0) + 'px';
+      table.style.minWidth = '100%';
+
+      const thead = document.createElement('thead');
+      const headRow = document.createElement('tr');
+      billDetails.view.forEach((col) => {
+        const th = document.createElement('th');
+        th.style.width = col.w + 'px';
+        if (col.cls === 'num' || col.cls === 'ctr') {
+          th.className = col.cls;
+        }
+        const hd = document.createElement('span');
+        hd.className = 'hd';
+        if (col.icon) {
+          const ns = 'http://www.w3.org/2000/svg';
+          const svg = document.createElementNS(ns, 'svg');
+          svg.setAttribute('class', 'i');
+          const use = document.createElementNS(ns, 'use');
+          use.setAttribute('href', '#' + col.icon);
+          svg.appendChild(use);
+          hd.appendChild(svg);
+        }
+        hd.appendChild(document.createTextNode(col.label));
+        if (billDetails.sortCol === col.idx) {
+          const arrow = document.createElement('span');
+          arrow.className = 'arrow';
+          arrow.textContent = billDetails.sortDir === 1 ? '↑' : '↓';
+          hd.appendChild(arrow);
+        }
+        th.appendChild(hd);
+        th.addEventListener('click', () => {
+          if (billDetails.sortCol === col.idx) {
+            billDetails.sortDir = -billDetails.sortDir;
+          } else {
+            billDetails.sortCol = col.idx;
+            billDetails.sortDir = 1;
+          }
+          sortBillDetailsRows();
+          billDetails.shownTarget = 0;
+          document.getElementById('bdScroll').scrollTop = 0;
+          renderBillDetails();
+        });
+        headRow.appendChild(th);
+      });
+      thead.appendChild(headRow);
+      table.appendChild(thead);
+
+      const tbody = document.createElement('tbody');
+      table.appendChild(tbody);
+      scroll.appendChild(table);
+      billDetails.shown = 0;
+      appendBillRows(tbody, Math.max(billDetails.shownTarget || 0, BILL_CHUNK));
+
+      if (!total) {
+        const empty = document.createElement('div');
+        empty.className = 'bd-msg';
+        empty.textContent = billDetails.complete ? 'No matching entries.' : 'No matches yet, still loading...';
+        scroll.appendChild(empty);
+      }
+      updateShowing();
+    }
+
+    const BILL_CHUNK = 80;
+
+    function buildBillRow(row) {
+      const tr = document.createElement('tr');
+      tr.addEventListener('click', () => openDetail(row));
+      billDetails.view.forEach((col) => {
+        const td = document.createElement('td');
+        const raw = row[col.idx] == null ? '' : row[col.idx];
+        if (col.cls) {
+          td.className = col.cls;
+        }
+        if (col.key === 'bill') {
+          const link = document.createElement('span');
+          link.className = 'bill-link';
+          link.textContent = raw;
+          td.appendChild(link);
+          td.title = raw;
+        } else if (col.key === 'type' && raw) {
+          const badge = document.createElement('span');
+          badge.className = 'badge ' + badgeClass(raw);
+          badge.textContent = raw;
+          td.appendChild(badge);
+        } else if (col.key === 'amount') {
+          td.textContent = formatAmount(raw);
+        } else {
+          td.textContent = raw;
+          td.title = raw;
+        }
+        tr.appendChild(td);
+      });
+      return tr;
+    }
+
+    // Adds rows until `count` rows are on screen (scrolling loads more)
+    function appendBillRows(tbody, count) {
+      const end = Math.min(count, billDetails.filtered.length);
+      const frag = document.createDocumentFragment();
+      for (let r = billDetails.shown; r < end; r += 1) {
+        frag.appendChild(buildBillRow(billDetails.filtered[r]));
+      }
+      tbody.appendChild(frag);
+      billDetails.shown = Math.max(billDetails.shown, end);
+      billDetails.shownTarget = billDetails.shown;
+    }
+
+    function updateShowing() {
+      const total = billDetails.filtered.length;
+      document.getElementById('bdShowing').textContent = total
+        ? 'Showing ' + Math.min(billDetails.shown, total).toLocaleString('en-IN') + ' of ' + total.toLocaleString('en-IN') + ' entries \u00b7 scroll for more'
+        : 'Showing 0 entries';
+    }
+
+    function onBillScroll() {
+      const scroll = document.getElementById('bdScroll');
+      const tbody = scroll.querySelector('tbody');
+      if (!tbody || billDetails.shown >= billDetails.filtered.length) {
+        return;
+      }
+      if (scroll.scrollTop + scroll.clientHeight >= scroll.scrollHeight - 300) {
+        appendBillRows(tbody, billDetails.shown + BILL_CHUNK);
+        updateShowing();
+      }
+    }
+
+    // ---- Bill Details window: view and edit ----
+    const DETAIL_EDITABLE = ['ponobillno', 'billinvoiceno', 'powono', 'powonumber', 'vendorname', 'item', 'qty', 'amount', 'billdate', 'project', 'typeofbill', 'gstnongst', 'wono', 'legalnameoptional'];
+    const DETAIL_PICK = ['project', 'typeofbill', 'gstnongst'];
+    const detailState = { row: null, editing: false };
+    // when a PO./WO. No. is chosen in the edit window, the supplier of that WO is suggested and filled in
+    function syncDetailVendor(woField, vendorField, vendorList) {
+      const wo = normalizeText(woField.value);
+      const rows = wo ? state.masterRows.filter((r) => normalizeText(r.woNo) === wo) : [];
+      const suppliers = uniqueValues(rows.map((r) => r.supplierName));
+      const options = suppliers.length ? suppliers : (state.allVendorOptions || []);
+      vendorList.innerHTML = '';
+      options.forEach((name) => {
+        const o = document.createElement('option');
+        o.value = name;
+        vendorList.appendChild(o);
+      });
+      if (suppliers.length && suppliers.map(normalizeText).indexOf(normalizeText(vendorField.value)) === -1) {
+        vendorField.value = suppliers[0];
+      }
+    }
+
+    const DETAIL_LABELS = { wono: 'PO./WO. No.', powono: 'PO./WO. No.', ponobillno: 'Bill/ Invoice No.', billinvoiceno: 'Bill/ Invoice No.' };
+
+    function headerKey(text) {
+      return String(text || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    }
+
+    function detailOptions(colIdx, current) {
+      const seen = {};
+      const list = [];
+      billDetails.rows.forEach((r) => {
+        const v = String(r[colIdx] == null ? '' : r[colIdx]).trim();
+        if (v && !seen[v.toLowerCase()]) { seen[v.toLowerCase()] = true; list.push(v); }
+      });
+      if (current && !seen[String(current).toLowerCase()]) { list.push(current); }
+      return list.sort((x, y) => x.localeCompare(y));
+    }
+
+    function renderDetail(edit) {
+      const row = detailState.row;
+      detailState.editing = edit;
+      const grid = document.getElementById('detailGrid');
+      grid.innerHTML = '';
+      billDetails.headers.forEach((header, i) => {
+        const key = headerKey(header);
+        const k = document.createElement('div');
+        k.className = 'k';
+        k.textContent = DETAIL_LABELS[key] || header;
+        const v = document.createElement('div');
+        const value = row[i] == null ? '' : row[i];
+        if (edit && DETAIL_EDITABLE.indexOf(key) !== -1) {
+          let field;
+          if (DETAIL_PICK.indexOf(key) !== -1) {
+            field = document.createElement('select');
+            detailOptions(i, value).forEach((opt) => {
+              const o = document.createElement('option');
+              o.value = opt;
+              o.textContent = opt;
+              field.appendChild(o);
+            });
+            field.value = value;
+          } else {
+            field = document.createElement('input');
+            field.type = 'text';
+            field.value = value;
+            if (key === 'billdate') { field.placeholder = 'dd/mm/yyyy'; }
+            const isWo = key === 'wono' || key === 'powono' || key === 'powonumber';
+            if (isWo || key === 'vendorname') {
+              const list = document.createElement('datalist');
+              list.id = 'detailList_' + (isWo ? 'wono' : key);
+              const names = isWo
+                ? uniqueValues(state.masterRows.map((r) => r.woNo))
+                : (state.allVendorOptions || []);
+              names.forEach((name) => {
+                const o = document.createElement('option');
+                o.value = name;
+                list.appendChild(o);
+              });
+              field.setAttribute('list', list.id);
+              field.autocomplete = 'off';
+              v.appendChild(list);
+            }
+          }
+          field.dataset.idx = String(i);
+          field.dataset.orig = value;
+          field.setAttribute('aria-label', DETAIL_LABELS[key] || header);
+          v.appendChild(field);
+        } else {
+          v.textContent = value;
+        }
+        grid.appendChild(k);
+        grid.appendChild(v);
+      });
+      if (edit) {
+        const woField = grid.querySelector('input[list="detailList_wono"]');
+        const vendorField = grid.querySelector('input[list="detailList_vendorname"]');
+        const vendorList = document.getElementById('detailList_vendorname');
+        if (woField && vendorField && vendorList) {
+          const run = () => syncDetailVendor(woField, vendorField, vendorList);
+          woField.addEventListener('input', run);
+          woField.addEventListener('change', run);
+          // suggestions for the current WO are ready as soon as Edit is opened (the vendor itself is not changed)
+          const wo = normalizeText(woField.value);
+          const sup = uniqueValues(state.masterRows.filter((r) => normalizeText(r.woNo) === wo).map((r) => r.supplierName));
+          if (sup.length) {
+            vendorList.innerHTML = '';
+            sup.forEach((name) => { const o = document.createElement('option'); o.value = name; vendorList.appendChild(o); });
+          }
+        }
+      }
+      const billIdx = colIndexByKey('bill');
+      document.getElementById('detailTitle').textContent =
+        billIdx >= 0 && row[billIdx] ? (edit ? 'Edit bill ' : 'Bill ') + row[billIdx] : 'Bill details';
+      document.getElementById('detailEdit').hidden = edit;
+      document.getElementById('detailSave').hidden = !edit;
+      document.getElementById('detailCancel').hidden = !edit;
+    }
+
+    function setDetailMsg(text, kind) {
+      const el = document.getElementById('detailMsg');
+      el.textContent = text || '';
+      el.className = 'detail-msg' + (kind ? ' ' + kind : '');
+    }
+
+    function openDetail(row) {
+      detailState.row = row;
+      setDetailMsg('', '');
+      renderDetail(false);
+      document.getElementById('detailModal').classList.add('show');
+    }
+
+    function saveDetail() {
+      const row = detailState.row;
+      const slIdx = billDetails.headers.findIndex((h) => headerKey(h) === 'slno');
+      const serial = slIdx >= 0 ? String(row[slIdx] || '').trim() : '';
+      const changes = {};
+      const newValues = {};
+      document.querySelectorAll('#detailGrid input, #detailGrid select').forEach((f) => {
+        const val = String(f.value || '').trim();
+        if (val !== String(f.dataset.orig || '').trim()) {
+          changes[billDetails.headers[Number(f.dataset.idx)]] = val;
+          newValues[f.dataset.idx] = val;
+        }
+      });
+      if (!Object.keys(changes).length) {
+        setDetailMsg('No changes to save.', '');
+        renderDetail(false);
+        return;
+      }
+      if (!serial) {
+        setDetailMsg('This entry has no SL.No., so it cannot be updated.', 'error');
+        return;
+      }
+      const saveBtn = document.getElementById('detailSave');
+      saveBtn.disabled = true;
+      saveBtn.textContent = 'Saving...';
+      setDetailMsg('', '');
+      google.script.run
+        .withSuccessHandler((res) => {
+          saveBtn.disabled = false;
+          saveBtn.textContent = 'Save changes';
+          Object.keys(newValues).forEach((i) => {
+            const key = headerKey(billDetails.headers[Number(i)]);
+            row[Number(i)] = key === 'amount' ? newValues[i].replace(/,/g, '') : newValues[i];
+          });
+          renderDetail(false);
+          setDetailMsg((res && res.message) || 'Saved.', 'ok');
+          renderBillDetails();
+        })
+        .withFailureHandler((error) => {
+          saveBtn.disabled = false;
+          saveBtn.textContent = 'Save changes';
+          setDetailMsg(error && error.message ? error.message : String(error), 'error');
+        })
+        .updateBill(serial, changes);
+    }
+
+    function closeDetail() {
+      document.getElementById('detailModal').classList.remove('show');
+    }
+
+    function csvCell(value) {
+      const s = String(value == null ? '' : value);
+      return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+    }
+
+    function downloadBillDetailsCsv() {
+      if (!billDetails.headers.length) {
+        return;
+      }
+      const lines = [billDetails.headers.map(csvCell).join(',')];
+      billDetails.filtered.forEach((row) => {
+        lines.push(row.map(csvCell).join(','));
+      });
+      const blob = new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'bill-details-' + new Date().toISOString().slice(0, 10) + '.csv';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+
+    /* ---------------- Upload PDF: read bills one by one ---------------- */
+    const AI_PRIMARY_NAME = 'OpenAI';  // first choice set by AI_PROVIDER in Code.gs (only used in the message below)
+    const MIN_CONFIDENCE = 0.8;      // below this the value is not filled (field is marked red)
+    const MAX_PDF_PAGES = 4;
+    const PREFETCH_AHEAD = 2;        // bills read in the background while you review the current one
+    const PDFJS_BASE = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
+
+    const queue = { items: [], index: -1, active: false, saved: 0, skipped: 0 };
+    let pdfWorkerReady = false;
+
+    function resetFormState() {
+      document.getElementById('billForm').reset();
+      closeAllCombos();
+      setToday();
+      updateItemCounter();
+      refreshDependentFields();
+      clearNeeds();
+    }
+
+    function clearNeeds() {
+      document.querySelectorAll('.need').forEach((el) => el.classList.remove('need'));
+    }
+
+    function bindQueueEvents() {
+      const input = document.getElementById('pdfInput');
+      document.getElementById('tabManual').addEventListener('click', () => setMode('manual'));
+      document.getElementById('tabUpload').addEventListener('click', () => setMode('upload'));
+      document.getElementById('tabCost').addEventListener('click', () => setMode('cost'));
+      document.getElementById('costRefresh').addEventListener('click', loadCostLog);
+      input.addEventListener('change', () => {
+        addFilesToQueue(Array.from(input.files || []));
+        input.value = '';
+      });
+      document.getElementById('qbView').addEventListener('click', () => {
+        const inPreview = document.getElementById('bdPanel').classList.contains('preview-mode');
+        setLeftView(inPreview ? 'list' : 'preview');
+      });
+      document.getElementById('qbRefill').addEventListener('click', refillCurrent);
+      document.getElementById('qbSkip').addEventListener('click', skipCurrent);
+      document.getElementById('qbStop').addEventListener('click', () => finishQueue(true));
+
+      const hasFiles = (e) => e.dataTransfer && Array.from(e.dataTransfer.types || []).indexOf('Files') !== -1;
+      document.addEventListener('dragover', (e) => { if (hasFiles(e)) { e.preventDefault(); } });
+      document.addEventListener('drop', (e) => {
+        if (hasFiles(e)) {
+          e.preventDefault();
+          addFilesToQueue(Array.from(e.dataTransfer.files));
+        }
+      });
+
+      // a field marked red turns normal as soon as it is edited
+      const unflag = (e) => { if (e.target && e.target.classList) { e.target.classList.remove('need'); } };
+      const form = document.getElementById('billForm');
+      form.addEventListener('input', unflag);
+      form.addEventListener('change', unflag);
+
+      document.getElementById('pvBody').addEventListener('click', (e) => {
+      });
+      window.addEventListener('resize', setPvHeight);
+    }
+
+    let currentMode = 'manual';
+
+    // Two tabs share the same form: Manual Entry (bill list on the left) and Upload PDF (bill preview on the left)
+    function setMode(mode) {
+      if (mode === currentMode) {
+        return;
+      }
+      if (mode === 'manual' && queue.active) {
+        showStatus('Finish or Stop the current upload first.', 'error');
+        return;
+      }
+      currentMode = mode;
+      document.body.classList.toggle('mode-upload', mode === 'upload');
+      document.querySelector('main').classList.toggle('cost-mode', mode === 'cost');
+      document.getElementById('tabManual').classList.toggle('active', mode === 'manual');
+      document.getElementById('tabUpload').classList.toggle('active', mode === 'upload');
+      document.getElementById('tabCost').classList.toggle('active', mode === 'cost');
+      if (mode === 'cost') {
+        loadCostLog();
+        return;
+      }
+      if (mode === 'upload') {
+        setLeftView('preview');
+        if (!queue.active) {
+          renderDropzone();
+        }
+      } else {
+        setLeftView('list');
+      }
+    }
+
+    function renderDropzone() {
+      const body = document.getElementById('pvBody');
+      body.dataset.stamp = 'drop';
+      body.innerHTML = '';
+      const box = document.createElement('div');
+      box.className = 'pv-drop';
+      const ns = 'http://www.w3.org/2000/svg';
+      const svg = document.createElementNS(ns, 'svg');
+      svg.setAttribute('class', 'i');
+      const use = document.createElementNS(ns, 'use');
+      use.setAttribute('href', '#i-upload');
+      svg.appendChild(use);
+      const h = document.createElement('h3');
+      h.textContent = 'Upload bill PDFs';
+      const p = document.createElement('p');
+      p.textContent = 'Drop one or more PDFs here. Each bill is read and shown on the form one by one for you to check and save.';
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'btn primary';
+      btn.textContent = 'Choose PDF files';
+      btn.addEventListener('click', () => document.getElementById('pdfInput').click());
+      box.appendChild(svg);
+      box.appendChild(h);
+      box.appendChild(p);
+      box.appendChild(btn);
+      body.appendChild(box);
+    }
+
+    function setLeftView(view) {
+      const panel = document.getElementById('bdPanel');
+      const preview = view === 'preview';
+      panel.classList.toggle('preview-mode', preview);
+      document.getElementById('qbView').textContent = preview ? 'Show bill list' : 'Show bill preview';
+      document.getElementById('bdTitle').textContent =
+        preview ? (queue.active ? 'Bill Preview' : 'Upload Bills') : 'Bill Details';
+      requestAnimationFrame(setPvHeight);
+    }
+
+    function addFilesToQueue(files) {
+      const pdfs = files
+        .filter((f) => /\.pdf$/i.test(f.name) || f.type === 'application/pdf')
+        .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+      if (!pdfs.length) {
+        showStatus('Please choose PDF files.', 'error');
+        return;
+      }
+      pdfs.forEach((file) => {
+        queue.items.push({
+          file: file, name: file.name, status: 'queued',
+          pages: [], data: null, error: '', applied: false, hints: []
+        });
+      });
+      setMode('upload');
+      if (!queue.active) {
+        queue.active = true;
+        queue.saved = 0;
+        queue.skipped = 0;
+        queue.index = 0;
+        document.getElementById('queueBar').classList.add('show');
+        setLeftView('preview');
+        showStatus('', '');
+        showCurrent();
+      } else {
+        updateQueueTitle();
+      }
+      prefetch();
+    }
+
+    function prefetch() {
+      const start = Math.max(queue.index, 0);
+      for (let i = start; i < Math.min(start + 1 + PREFETCH_AHEAD, queue.items.length); i += 1) {
+        if (queue.items[i].status === 'queued') {
+          prepareItem(queue.items[i]);
+        }
+      }
+    }
+
+    async function prepareItem(item) {
+      item.status = 'reading';
+      try {
+        const rendered = await renderPdfPages(item.file);
+        item.pages = rendered.preview;
+        if (queue.items[queue.index] === item) {
+          renderPreview(item);
+        }
+        item.data = await callBillReader(rendered.ai, item.name);
+        item.status = 'ready';
+      } catch (err) {
+        item.status = 'error';
+        item.error = (err && err.message) ? err.message : String(err);
+      }
+      if (queue.active && queue.items[queue.index] === item) {
+        showCurrent();
+      }
+      prefetch();
+    }
+
+    function callBillReader(images, fileName) {
+      return new Promise((resolve, reject) => {
+        google.script.run
+          .withSuccessHandler(resolve)
+          .withFailureHandler(reject)
+          .extractBillFromImages(images, fileName);
+      });
+    }
+
+    function initPdfJs() {
+      if (!window.pdfjsLib) {
+        return Promise.reject(new Error('The PDF reader library could not be loaded (cdnjs.cloudflare.com blocked?).'));
+      }
+      if (pdfWorkerReady) {
+        return Promise.resolve();
+      }
+      const url = PDFJS_BASE + 'pdf.worker.min.js';
+      return fetch(url)
+        .then((r) => r.blob())
+        .then((blob) => {
+          pdfjsLib.GlobalWorkerOptions.workerSrc = URL.createObjectURL(new Blob([blob], { type: 'text/javascript' }));
+        })
+        .catch(() => {
+          pdfjsLib.GlobalWorkerOptions.workerSrc = url;
+        })
+        .then(() => { pdfWorkerReady = true; });
+    }
+
+    // Cuts the white margins around the printed area so the text is larger for the AI reader
+    function trimCanvas(canvas) {
+      const w = canvas.width;
+      const h = canvas.height;
+      const data = canvas.getContext('2d').getImageData(0, 0, w, h).data;
+      const rows = new Uint32Array(h);
+      const cols = new Uint32Array(w);
+      for (let y = 0; y < h; y += 1) {
+        for (let x = 0; x < w; x += 1) {
+          const i = (y * w + x) * 4;
+          if ((data[i] * 299 + data[i + 1] * 587 + data[i + 2] * 114) / 1000 < 170) {
+            rows[y] += 1;
+            cols[x] += 1;
+          }
+        }
+      }
+      const minPx = Math.max(3, Math.round(w / 400));
+      let top = 0;
+      let bottom = h - 1;
+      let left = 0;
+      let right = w - 1;
+      while (top < h && rows[top] < minPx) { top += 1; }
+      while (bottom > top && rows[bottom] < minPx) { bottom -= 1; }
+      while (left < w && cols[left] < minPx) { left += 1; }
+      while (right > left && cols[right] < minPx) { right -= 1; }
+      if (top >= bottom || left >= right) {
+        return canvas;
+      }
+      const pad = 24;
+      top = Math.max(0, top - pad);
+      left = Math.max(0, left - pad);
+      bottom = Math.min(h - 1, bottom + pad);
+      right = Math.min(w - 1, right + pad);
+      const cw = right - left + 1;
+      const ch = bottom - top + 1;
+      if (cw * ch > w * h * 0.93) {
+        return canvas;
+      }
+      const out = document.createElement('canvas');
+      out.width = cw;
+      out.height = ch;
+      out.getContext('2d').drawImage(canvas, left, top, cw, ch, 0, 0, cw, ch);
+      return out;
+    }
+
+    // Renders the first pages. preview = what you see on the left; ai = larger, margin-trimmed images sent to the reader
+    async function renderPdfPages(file) {
+      await initPdfJs();
+      const buf = await file.arrayBuffer();
+      const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(buf) }).promise;
+      const preview = [];
+      const ai = [];
+      const total = Math.min(pdf.numPages, MAX_PDF_PAGES);
+      for (let n = 1; n <= total; n += 1) {
+        const page = await pdf.getPage(n);
+        const base = page.getViewport({ scale: 1 });
+        const scale = Math.min(Math.max(1700 / base.width, 1), 3.5);
+        const vp = page.getViewport({ scale: scale });
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.floor(vp.width);
+        canvas.height = Math.floor(vp.height);
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#fff';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        await page.render({ canvasContext: ctx, viewport: vp }).promise;
+
+        const pv = document.createElement('canvas');
+        pv.width = 1400;
+        pv.height = Math.round(canvas.height * 1400 / canvas.width);
+        pv.getContext('2d').drawImage(canvas, 0, 0, pv.width, pv.height);
+        preview.push(pv.toDataURL('image/jpeg', 0.85));
+
+        // speed: the AI reads only the first page and the last page (details and totals); the preview shows all pages
+        if (n === 1 || n === total) {
+          ai.push(trimCanvas(canvas).toDataURL('image/jpeg', 0.82).split(',')[1]);
+        }
+      }
+      pdf.destroy();
+      return { preview: preview, ai: ai };
+    }
+
+    function updateQueueTitle() {
+      const item = queue.items[queue.index];
+      document.getElementById('qbCount').textContent =
+        'Bill ' + (queue.index + 1) + ' of ' + queue.items.length;
+      document.getElementById('qbFile').textContent = item ? item.name : '';
+    }
+
+    function setQueueMsg(text, type) {
+      const el = document.getElementById('qbMsg');
+      el.textContent = text;
+      el.className = 'qb-msg ' + (type || '');
+    }
+
+    function renderHints(hints) {
+      const ul = document.getElementById('qbHints');
+      ul.innerHTML = '';
+      (hints || []).forEach((text) => {
+        const li = document.createElement('li');
+        li.textContent = text;
+        ul.appendChild(li);
+      });
+    }
+
+    function renderPreview(item) {
+      const body = document.getElementById('pvBody');
+      const stamp = queue.index + ':' + item.pages.length;
+      if (body.dataset.stamp === stamp) {
+        return;
+      }
+      body.dataset.stamp = stamp;
+      body.innerHTML = '';
+      if (!item.pages.length) {
+        const msg = document.createElement('div');
+        msg.className = 'pv-msg';
+        msg.textContent = item.status === 'error' ? 'Preview not available.' : 'Loading bill preview...';
+        body.appendChild(msg);
+        return;
+      }
+      item.pages.forEach((src) => {
+        const img = document.createElement('img');
+        img.src = src;
+        img.alt = 'Bill page';
+        body.appendChild(img);
+      });
+      body.scrollTop = 0;
+      setPvHeight();
+    }
+
+    // height available for one whole bill page (the panel is hidden until the preview is shown)
+    function setPvHeight() {
+      const body = document.getElementById('pvBody');
+      const h = body.clientHeight - 16;
+      if (h > 120) {
+        body.style.setProperty('--pvH', h + 'px');
+      }
+    }
+
+    function showCurrent() {
+      const item = queue.items[queue.index];
+      if (!item) {
+        return;
+      }
+      updateQueueTitle();
+      renderPreview(item);
+      if (item.status === 'ready') {
+        if (!item.applied) {
+          applyItem(item);
+        }
+        renderHints(item.hints);
+        const c = item.data && item.data.cost;
+        setQueueMsg(
+          'Check the form against the bill, fix anything wrong, then click Save Bill Entry.' +
+          (c ? ' AI cost for this bill: ' + fmtUsd(c.usd) + ' / ' + fmtInr(c.inr) + (c.model ? ' (' + c.model + (c.free ? ', free tier' : '') + ')' : '') + '.' : ''),
+          'ok'
+        );
+      } else if (item.status === 'error') {
+        renderHints([]);
+        setQueueMsg('Could not read this bill: ' + item.error + ' Use Re-fill to retry, fill it by hand, or Skip.', 'error');
+      } else {
+        renderHints([]);
+        setQueueMsg('Reading the bill...', '');
+        if (item.status === 'queued') {
+          prefetch();
+        }
+      }
+    }
+
+    // ---- matching helpers: only values that exist in the form lists are filled ----
+    function plainKey(s) {
+      return String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    }
+
+    function looseKey(s) {
+      // tolerates common scan mix-ups: O/0 and I/L/1
+      return plainKey(s).replace(/o/g, '0').replace(/[il]/g, '1');
+    }
+
+    // "ORBLWO/753/2025,REV-1, DATE : 31.12.2025" -> also "ORBLWO/753/2025,REV-1", "ORBLWO/753/2025"
+    function woVariants(text) {
+      const base = String(text || '').trim();
+      const out = [base];
+      const noDate = base.replace(/[\s,;]*\(?\bdated?\b.*$/i, '');
+      const noRev = noDate.replace(/[\s,;(\-]*\brev(ision)?\b[\s.\-:]*\d*\)?\s*$/i, '');
+      [noDate, noRev, base.split(/[\s,;]+/)[0]].forEach((v) => {
+        const t = String(v || '').trim();
+        if (t && out.indexOf(t) === -1) { out.push(t); }
+      });
+      return out;
+    }
+
+    // Returns { value, many }. value = the single list entry that matches; many = entries when it is ambiguous.
+    // Only values that exist in the WO list are ever returned.
+    function matchWo(candidates) {
+      const options = getComboOptions('woNo');
+      const variants = [];
+      candidates.forEach((c) => woVariants(c).forEach((v) => {
+        if (variants.indexOf(v) === -1) { variants.push(v); }
+      }));
+
+      // 1) exact match (ignoring spaces, symbols and case)
+      for (let i = 0; i < variants.length; i += 1) {
+        const k = plainKey(variants[i]);
+        if (!k) { continue; }
+        const hit = options.filter((o) => plainKey(o) === k)[0];
+        if (hit) { return { value: hit, many: [] }; }
+      }
+      // 2) tolerate scan mix-ups (O/0, I/L/1)
+      for (let i = 0; i < variants.length; i += 1) {
+        const k = looseKey(variants[i]);
+        if (!k) { continue; }
+        const hits = options.filter((o) => looseKey(o) === k);
+        if (hits.length === 1) { return { value: hits[0], many: [] }; }
+      }
+      // 3) the list entry starts with the number (list keeps a suffix such as ",REV-1")
+      let many = [];
+      for (let i = 0; i < variants.length; i += 1) {
+        const k = plainKey(variants[i]);
+        if (k.length < 8) { continue; }
+        const hits = options.filter((o) => plainKey(o).indexOf(k) === 0);
+        if (hits.length === 1) { return { value: hits[0], many: [] }; }
+        if (hits.length > 1 && !many.length) { many = hits; }
+      }
+      // 4) the number starts with a list entry (list has the shorter base number)
+      for (let i = 0; i < variants.length; i += 1) {
+        const k = plainKey(variants[i]);
+        const hits = options.filter((o) => {
+          const ok = plainKey(o);
+          return ok.length >= 8 && k.indexOf(ok) === 0;
+        });
+        if (hits.length) {
+          hits.sort((a, b) => plainKey(b).length - plainKey(a).length);
+          if (hits.length === 1 || plainKey(hits[0]).length > plainKey(hits[1]).length) {
+            return { value: hits[0], many: [] };
+          }
+        }
+      }
+      return { value: '', many: many };
+    }
+
+    function vendorKey(s) {
+      return String(s || '').toLowerCase()
+        .replace(/\bm\/s\b/g, ' ')
+        .replace(/\b(pvt|private|ltd|limited|llp|co|company|and)\b\.?/g, ' ')
+        .replace(/[^a-z0-9]/g, '');
+    }
+
+    function matchSupplier(name) {
+      const k = vendorKey(name);
+      if (!k) { return ''; }
+      const pools = [getComboOptions('supplierName'), state.allVendorOptions];
+      for (let p = 0; p < pools.length; p += 1) {
+        const exact = pools[p].filter((o) => vendorKey(o) === k);
+        if (exact.length) { return exact[0]; }
+      }
+      for (let p = 0; p < pools.length; p += 1) {
+        const part = pools[p].filter((o) => {
+          const ok = vendorKey(o);
+          return ok.length >= 5 && k.length >= 5 && (ok.indexOf(k) !== -1 || k.indexOf(ok) !== -1);
+        });
+        if (part.length === 1) { return part[0]; }
+      }
+      return '';
+    }
+
+    function setFieldValue(id, value) {
+      const el = document.getElementById(id);
+      el.value = value;
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+
+    // Fills the form from what the reader found. Low confidence or unmatched values stay empty and red.
+    function applyItem(item) {
+      item.applied = true;
+      const d = item.data || {};
+      const hints = [];
+      const need = [];
+
+      resetFormState();
+
+      if (d.note) {
+        hints.push('AI reader: ' + AI_PRIMARY_NAME + ' was not used (' + d.note + '). Read by ' + ((d.cost && d.cost.model) || 'the backup AI') + ' instead.');
+      }
+
+      const raw = (k) => (d[k] && d[k].value != null ? String(d[k].value).trim() : '');
+      const sure = (k) => (raw(k) && Number(d[k].confidence) >= MIN_CONFIDENCE ? raw(k) : '');
+
+      // PO / WO No. (optional): accepted only when it exists in the PO list
+      const poCands = [raw('po_no')]
+        .concat(Array.isArray(d.po_candidates) ? d.po_candidates : [])
+        .map((s) => String(s || '').trim())
+        .filter(Boolean);
+      const woResult = matchWo(poCands);
+      if (woResult.value) {
+        setFieldValue('woNo', woResult.value);
+        refreshDependentFields();
+      } else if (woResult.many.length) {
+        hints.push('PO./WO. No.: several entries match "' + poCands[0] + '" (' + woResult.many.slice(0, 4).join(', ') + '). Pick the right one.');
+        need.push('woNo');
+      } else if (poCands.length) {
+        hints.push('PO./WO. No.: the bill shows "' + poCands[0] + '" but it is not in the WO list. Pick it yourself (required).');
+        need.push('woNo');
+      } else {
+        hints.push('PO./WO. No.: none found on the bill. Pick it yourself (required).');
+        need.push('woNo');
+      }
+
+      // Bill / Invoice No.
+      const bill = sure('bill_no');
+      if (bill) {
+        setFieldValue('poBillNo', bill);
+        const exists = getComboOptions('poBillNo').some((o) => normalizeText(o) === normalizeText(bill));
+        if (exists) {
+          hints.push('WARNING: Bill/ Invoice No. "' + bill + '" already exists in Bill Details. Check it is not a duplicate.');
+        }
+      } else {
+        need.push('poBillNo');
+        hints.push('Bill/ Invoice No.: could not read it. Enter it yourself.');
+      }
+
+      // Supplier
+      const supplier = sure('supplier');
+      if (supplier) {
+        const match = matchSupplier(supplier);
+        if (match) {
+          setFieldValue('supplierName', match);
+        } else {
+          need.push('supplierName');
+          hints.push('Supplier Name: the bill says "' + supplier + '" but there is no match in the list. Pick it yourself.');
+        }
+      } else {
+        need.push('supplierName');
+        hints.push('Supplier Name: could not read it. Pick it yourself.');
+      }
+
+      // Legal name (optional)
+      const legal = sure('legal_name');
+      if (legal) {
+        document.getElementById('legalName').value = legal;
+      }
+
+      // Bill date
+      const date = sure('bill_date');
+      const billDate = document.getElementById('billDate');
+      if (/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+        billDate.value = date;
+      } else {
+        billDate.value = '';
+        need.push('billDate');
+        hints.push('Bill Date: could not read it. Enter it yourself.');
+      }
+
+      // Item
+      const itemText = sure('item');
+      if (itemText) {
+        document.getElementById('item').value = itemText.substring(0, 500);
+        updateItemCounter();
+      } else {
+        need.push('item');
+        hints.push('Item: could not read it. Enter it yourself.');
+      }
+
+      // Amount
+      const amountNum = Number(sure('amount').replace(/[^0-9.]/g, ''));
+      if (isFinite(amountNum) && amountNum > 0) {
+        document.getElementById('amount').value = String(Math.round(amountNum * 100) / 100);
+      } else {
+        need.push('amount');
+        hints.push('AMOUNT: could not read it. Enter it yourself.');
+      }
+
+      // GST / NON-GST
+      const gst = sure('gst');
+      const gstMatch = getComboOptions('gstNonGst').filter((o) => normalizeText(o) === normalizeText(gst))[0];
+      if (gstMatch) {
+        setFieldValue('gstNonGst', gstMatch);
+      } else {
+        need.push('gstNonGst');
+        hints.push('GST/NON-GST: could not read it. Pick it yourself.');
+      }
+
+      // PROJECT and TYPE OF BILL are always chosen by you
+      need.push('project', 'typeOfBill');
+      hints.push('Choose PROJECT and TYPE OF BILL.');
+
+      refreshDependentFields();
+      need.forEach((id) => document.getElementById(id).classList.add('need'));
+      item.hints = hints;
+
+      const firstNeed = document.getElementById(need[0]);
+      if (firstNeed) {
+        firstNeed.focus();
+      }
+    }
+
+    function refillCurrent() {
+      const item = queue.items[queue.index];
+      if (!item) {
+        return;
+      }
+      if (item.status === 'error') {
+        item.status = 'queued';
+        item.error = '';
+        showCurrent();
+        prepareItem(item);
+        return;
+      }
+      if (item.status === 'ready') {
+        item.applied = false;
+        showCurrent();
+      }
+    }
+
+    function skipCurrent() {
+      if (!queue.active) {
+        return;
+      }
+      queue.skipped += 1;
+      resetFormState();
+      advanceQueue();
+    }
+
+    function queueSaved() {
+      queue.saved += 1;
+      clearNeeds();
+      advanceQueue();
+    }
+
+    function advanceQueue() {
+      const prev = queue.items[queue.index];
+      if (prev) {
+        prev.pages = [];     // free memory
+        prev.data = null;
+      }
+      queue.index += 1;
+      if (queue.index >= queue.items.length) {
+        finishQueue(false);
+        return;
+      }
+      showCurrent();
+      prefetch();
+    }
+
+    function finishQueue(stopped) {
+      const left = stopped && queue.index >= 0 ? queue.items.length - queue.index : 0;
+      const saved = queue.saved;
+      const skipped = queue.skipped;
+      queue.active = false;
+      queue.items = [];
+      queue.index = -1;
+      document.getElementById('queueBar').classList.remove('show');
+      setLeftView('preview');
+      renderDropzone();
+      clearNeeds();
+      showStatus(
+        (stopped ? 'Stopped. ' : 'All bills done. ') + saved + ' saved, ' + skipped + ' skipped' +
+        (left ? ', ' + left + ' not processed' : '') + '.',
+        'ok'
+      );
+      if (saved) {
+        loadBillDetails();
+      }
+    }
+
+    /* ---------------- AI Cost tab ---------------- */
+    const fmtUsd = (n) => '$' + Number(n || 0).toFixed(4);
+    const fmtInr = (n) => '₹' + Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+    function loadCostLog() {
+      const btn = document.getElementById('costRefresh');
+      btn.disabled = true;
+      btn.classList.add('spin');
+      const scroll = document.getElementById('costScroll');
+      scroll.innerHTML = '';
+      const loading = document.createElement('div');
+      loading.className = 'bd-msg';
+      loading.textContent = 'Loading cost log...';
+      scroll.appendChild(loading);
+      google.script.run
+        .withSuccessHandler((data) => {
+          btn.disabled = false;
+          btn.classList.remove('spin');
+          renderCostLog(data);
+        })
+        .withFailureHandler((error) => {
+          btn.disabled = false;
+          btn.classList.remove('spin');
+          loading.className = 'bd-msg error';
+          loading.textContent = error.message || String(error);
+        })
+        .getCostLog();
+    }
+
+    function renderCostLog(data) {
+      const s = data.summary || {};
+      const cards = document.getElementById('costCards');
+      cards.innerHTML = '';
+      const addCard = (k, v, sub) => {
+        const card = document.createElement('div');
+        card.className = 'cost-card';
+        [['k', k], ['v', v], ['s', sub]].forEach((pair) => {
+          const div = document.createElement('div');
+          div.className = pair[0];
+          div.textContent = pair[1];
+          card.appendChild(div);
+        });
+        cards.appendChild(card);
+      };
+      const avgUsd = s.count ? s.usd / s.count : 0;
+      const avgInr = s.count ? s.inr / s.count : 0;
+      addCard('Bills read', String(s.count || 0), 'Today: ' + (s.todayCount || 0) + ' (' + fmtInr(s.todayInr) + ' / ' + fmtUsd(s.todayUsd) + ')');
+      addCard('Total cost', fmtInr(s.inr), fmtUsd(s.usd));
+      addCard('Average per bill', fmtInr(avgInr), fmtUsd(avgUsd));
+      addCard('This month', fmtInr(s.monthInr), (s.monthCount || 0) + ' bills · ' + fmtUsd(s.monthUsd));
+
+      const scroll = document.getElementById('costScroll');
+      scroll.innerHTML = '';
+      const rows = data.rows || [];
+      if (!rows.length) {
+        const empty = document.createElement('div');
+        empty.className = 'bd-msg';
+        empty.textContent = 'No bills read yet. The cost of each bill appears here after you upload it.';
+        scroll.appendChild(empty);
+      } else {
+        const cols = [
+          { label: 'Date & time', w: 150, get: (r) => r.time },
+          { label: 'File', w: 270, get: (r) => r.file },
+          { label: 'Bill/ Invoice No.', w: 170, get: (r) => r.bill },
+          { label: 'Supplier', w: 230, get: (r) => r.supplier },
+          { label: 'Pages', w: 70, cls: 'num', get: (r) => String(r.pages) },
+          { label: 'Input tokens', w: 115, cls: 'num', get: (r) => r.inTok.toLocaleString('en-IN') },
+          { label: 'Output tokens', w: 120, cls: 'num', get: (r) => r.outTok.toLocaleString('en-IN') },
+          { label: 'Cost (USD)', w: 115, cls: 'num', get: (r) => fmtUsd(r.usd) },
+          { label: 'Cost (INR)', w: 115, cls: 'num', get: (r) => fmtInr(r.inr) },
+          { label: 'AI model', w: 150, get: (r) => r.model },
+          { label: 'Entered by', w: 220, get: (r) => r.user }
+        ];
+        const table = document.createElement('table');
+        table.className = 'bd-table';
+        table.style.width = cols.reduce((sum, c) => sum + c.w, 0) + 'px';
+        table.style.minWidth = '100%';
+        const thead = document.createElement('thead');
+        const headRow = document.createElement('tr');
+        cols.forEach((c) => {
+          const th = document.createElement('th');
+          th.style.width = c.w + 'px';
+          th.style.cursor = 'default';
+          if (c.cls) { th.className = c.cls; }
+          th.textContent = c.label;
+          headRow.appendChild(th);
+        });
+        thead.appendChild(headRow);
+        table.appendChild(thead);
+        const tbody = document.createElement('tbody');
+        rows.forEach((r) => {
+          const tr = document.createElement('tr');
+          tr.style.cursor = 'default';
+          cols.forEach((c) => {
+            const td = document.createElement('td');
+            if (c.cls) { td.className = c.cls; }
+            const text = c.get(r);
+            td.textContent = text;
+            td.title = text;
+            tr.appendChild(td);
+          });
+          tbody.appendChild(tr);
+        });
+        table.appendChild(tbody);
+        scroll.appendChild(table);
+      }
+
+      const p = data.pricing || {};
+      document.getElementById('costSub').textContent = (s.count || 0) + ' bills read so far';
+      document.getElementById('costFoot').textContent =
+        'Showing latest ' + rows.length + ' of ' + (data.total || 0) + ' \u00b7 cost = tokens \u00d7 price. ' +
+        (p.geminiFree ? 'Gemini (' + p.geminiModel + '): free tier, \u20b90. ' : '') +
+        'OpenAI (' + (p.model || '') + '): $' + p.inPerM + ' in / $' + p.outPerM + ' out per 1M tokens, \u20b9' +
+        p.usdToInr + ' per $. Change in Code.gs';
+    }
+
+    /* ---------------- Form logic ---------------- */
+    function initCombos() {
+      document.querySelectorAll('.combo').forEach((combo) => {
+        combo.comboOptions = [];
+        const input = combo.querySelector('input');
+        const button = combo.querySelector('.combo-button');
+        if (input.readOnly) {
+          return;
+        }
+        input.addEventListener('input', () => { combo.showAll = false; openCombo(combo); });
+        input.addEventListener('focus', () => { combo.showAll = true; openCombo(combo); });
+        input.addEventListener('keydown', (event) => {
+          if (event.key === 'Escape') {
+            closeAllCombos();
+          }
+        });
+        button.addEventListener('click', () => {
+          if (combo.classList.contains('open')) {
+            combo.classList.remove('open');
+          } else {
+            combo.showAll = true;
+            input.focus();
+            openCombo(combo);
+          }
+        });
+      });
+    }
+
+    function loadFormData(fresh, done) {
+      setBusy(true);
+      const runner = google.script.run
+        .withSuccessHandler((data) => {
+          state.masterRows = data.masterRows || [];
+          state.allVendorOptions = uniqueValues(data.options.supplierName || []);
+          state.formBillNos = data.options.poBillNo || [];
+          syncBillNoOptions();
+          fillComboOptions('supplierName', data.options.supplierName);
+          fillComboOptions('woNo', data.options.woNo);
+          document.getElementById('woNo').placeholder = 'Search (' + (data.options.woNo || []).length + ' available)';
+          fillComboOptions('project', data.options.project);
+          fillComboOptions('gstNonGst', data.options.gstNonGst);
+          fillComboOptions('typeOfBill', data.options.typeOfBill);
+          refreshDependentFields();
+          setBusy(false);
+          if (done) { done(); }
+        })
+        .withFailureHandler((error) => {
+          setBusy(false);
+          showStatus(error.message || String(error), 'error');
+          if (done) { done(); }
+        });
+      if (fresh) { runner.getFormDataFresh(); } else { runner.getFormData(); }
+    }
+
+    function submitForm(event) {
+      event.preventDefault();
+      const form = event.currentTarget;
+      if (!form.reportValidity()) {
+        return;
+      }
+      setBusy(true);
+      closeAllCombos();
+      showStatus('Saving bill entry...', '');
+      const payload = {};
+      fields.forEach((field) => {
+        const control = form.elements[field];
+        payload[field] = control ? control.value.trim() : '';
+      });
+
+      google.script.run
+        .withSuccessHandler((result) => {
+          setBusy(false);
+          showStatus(result.message || 'Saved.', 'ok');
+          state.addedBillNos.push(payload['Bill/Invoice No.']);
+          syncBillNoOptions();
+          form.reset();
+          setToday();
+          updateItemCounter();
+          refreshDependentFields();
+          if (queue.active) {
+            // Upload mode: go straight to the next bill (list is reloaded once at the end)
+            queueSaved();
+          } else {
+            document.getElementById('woNo').focus();
+            // Reload the list so the new entry shows up (list cache may lag up to 5 minutes)
+            loadBillDetails();
+          }
+        })
+        .withFailureHandler((error) => {
+          setBusy(false);
+          showStatus(error.message || String(error), 'error');
+        })
+        .submitBill(payload);
+    }
+
+    // Bill/ Invoice No. list = Bill Details data (newest first) + saved this session + entry-sheet values.
+    // Any other text can still be typed or pasted (free text).
+    function syncBillNoOptions() {
+      const idx = colIndexByKey('bill');
+      const fromDetails = idx >= 0 ? billDetails.rows.map((row) => row[idx]) : [];
+      fillComboOptions('poBillNo', [].concat(state.addedBillNos, fromDetails, state.formBillNos));
+    }
+
+    function fillComboOptions(optionsKey, values) {
+      const combo = document.querySelector(`.combo[data-options-key="${optionsKey}"]`);
+      if (!combo) {
+        return;
+      }
+      combo.comboOptions = uniqueValues(values || []);
+      renderComboOptions(combo);
+    }
+
+    function addOptionToCombo(optionsKey, value) {
+      const combo = document.querySelector(`.combo[data-options-key="${optionsKey}"]`);
+      if (!combo || !value) {
+        return;
+      }
+      combo.comboOptions = uniqueValues([].concat(combo.comboOptions || [], [value])).sort((a, b) => a.localeCompare(b));
+    }
+
+    function getComboOptions(optionsKey) {
+      const combo = document.querySelector(`.combo[data-options-key="${optionsKey}"]`);
+      return combo ? combo.comboOptions || [] : [];
+    }
+
+    function openCombo(combo) {
+      const input = combo.querySelector('input');
+      if (input.readOnly) {
+        return;
+      }
+      closeAllCombos(combo);
+      renderComboOptions(combo);
+      combo.classList.add('open');
+    }
+
+    function closeAllCombos(exceptCombo) {
+      document.querySelectorAll('.combo.open').forEach((combo) => {
+        if (combo !== exceptCombo) {
+          combo.classList.remove('open');
+        }
+      });
+    }
+
+    function renderComboOptions(combo) {
+      const input = combo.querySelector('input');
+      const menu = combo.querySelector('.combo-menu');
+      const rawQuery = input.value.trim();
+      const query = combo.showAll ? '' : rawQuery.toLowerCase();
+      const allowNew = combo.dataset.allowNew === 'true';
+      const limit = Number(combo.dataset.menuLimit) || 5000;
+      const all = combo.comboOptions || [];
+      const values = all
+        .filter((value) => !query || value.toLowerCase().includes(query))
+        .slice(0, limit);
+      const exactExists = all.some((value) => value.toLowerCase() === query);
+      const showNewRow = allowNew && rawQuery && !exactExists && !combo.showAll;
+
+      menu.innerHTML = '';
+
+      if (showNewRow) {
+        const newOption = document.createElement('div');
+        newOption.className = 'combo-option new-option';
+        newOption.textContent = 'Use new: ' + rawQuery;
+        newOption.setAttribute('role', 'option');
+        newOption.addEventListener('mousedown', (event) => {
+          event.preventDefault();
+          combo.classList.remove('open');
+        });
+        menu.appendChild(newOption);
+      }
+
+      if (!values.length) {
+        if (!showNewRow) {
+          const empty = document.createElement('div');
+          empty.className = 'combo-empty';
+          empty.textContent = 'No matching option';
+          menu.appendChild(empty);
+        }
+        return;
+      }
+
+      values.forEach((value) => {
+        const option = document.createElement('div');
+        option.className = 'combo-option';
+        option.textContent = value;
+        option.setAttribute('role', 'option');
+        option.addEventListener('mousedown', (event) => {
+          event.preventDefault();
+          input.value = value;
+          input.dispatchEvent(new Event('change', { bubbles: true }));
+          combo.classList.remove('open');
+        });
+        menu.appendChild(option);
+      });
+    }
+
+    function uniqueValues(values) {
+      const seen = {};
+      const result = [];
+      (values || []).forEach((value) => {
+        const cleaned = String(value || '').trim();
+        const key = cleaned.toLowerCase();
+        if (cleaned && !seen[key]) {
+          seen[key] = true;
+          result.push(cleaned);
+        }
+      });
+      return result;
+    }
+
+    function refreshDependentFields() {
+      const selectedWo = normalizeText(document.getElementById('woNo').value);
+      const vendorInput = document.getElementById('supplierName');
+      const matchingWoRows = selectedWo
+        ? state.masterRows.filter((row) => normalizeText(row.woNo).includes(selectedWo))
+        : state.masterRows;
+      const supplierValues = matchingWoRows.map((row) => row.supplierName);
+      const vendorOptions = supplierValues.length ? supplierValues : state.allVendorOptions;
+      fillComboOptions('supplierName', vendorOptions);
+
+      const activeVendor = normalizeText(vendorInput.value);
+      const match = state.masterRows.find((row) => {
+        const woMatches = !selectedWo || normalizeText(row.woNo) === selectedWo;
+        const vendorMatches = !activeVendor || normalizeText(row.supplierName) === activeVendor;
+        return woMatches && vendorMatches;
+      });
+      setAutoValue('taskName', match ? match.taskName : '');
+      setAutoValue('paymentTerms', match ? match.paymentTerms : '');
+      setAutoValue('pointOfUsage', match ? match.pointOfUsage : '');
+    }
+
+    let woRecheck = false;
+    function enforceWoFromList() {
+      const input = document.getElementById('woNo');
+      const value = normalizeText(input.value);
+      if (value && !getComboOptions('woNo').some((opt) => normalizeText(opt) === value)) {
+        // maybe it was added to Master a moment ago: read Master again once before rejecting it
+        if (!woRecheck) {
+          woRecheck = true;
+          showStatus('Checking Master for the latest PO./WO. No....', '');
+          loadFormData(true, () => {
+            woRecheck = false;
+            const found = getComboOptions('woNo').some((opt) => normalizeText(opt) === normalizeText(input.value));
+            if (found) {
+              showStatus('', '');
+              refreshDependentFields();
+            } else {
+              input.value = '';
+              showStatus('PO./WO. No. must be selected from the list.', 'error');
+              refreshDependentFields();
+            }
+          });
+          return;
+        }
+        input.value = '';
+        showStatus('PO./WO. No. must be selected from the list.', 'error');
+        refreshDependentFields();
+      }
+    }
+
+    function setAutoValue(id, value) {
+      const el = document.getElementById(id);
+      el.value = value || '';
+      el.title = value || '';
+    }
+
+    function normalizeText(value) {
+      return String(value || '').trim().toLowerCase();
+    }
+
+    function setToday() {
+      const billDate = document.getElementById('billDate');
+      if (!billDate.value) {
+        const d = new Date();
+        const pad = (n) => (n < 10 ? '0' : '') + n;
+        billDate.value = d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+      }
+    }
+
+    function setBusy(isBusy) {
+      document.getElementById('submitButton').disabled = isBusy;
+      document.getElementById('resetButton').disabled = isBusy;
+    }
+
+    function showStatus(message, type) {
+      const status = document.getElementById('status');
+      status.textContent = message || '';
+      status.className = `status ${message ? 'show' : ''} ${type || ''}`;
+    }
+  </script>
+</body>
+</html>
